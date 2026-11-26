@@ -341,8 +341,15 @@ def run():
    assert not errors,errors
    pg.close()
   customer,errors=page_setup(browser,{'width':390,'height':844},'CUSTOMER')
-  customer.locator('[data-accept="qte_UAT_SAMPLE_00001"]').click()
-  assert customer.locator('#actionDialog').evaluate('(el)=>el.open')
+  accept_button=customer.locator('[data-accept="qte_UAT_SAMPLE_00001"]')
+  assert accept_button.count()==1
+  assert accept_button.get_attribute('data-accept-bound')=='true', 'Quote acceptance action must be explicitly bound after rendering'
+  accept_button.click()
+  try:
+   customer.wait_for_function("() => document.querySelector('#actionDialog')?.open === true",timeout=1500)
+  except Exception as exc:
+   diagnostics=customer.evaluate("""() => ({dialogOpen:document.querySelector('#actionDialog')?.open||false,button:document.querySelector('[data-accept="qte_UAT_SAMPLE_00001"]')?.outerHTML||null,requests:window.__requests||[],pageErrors:window.__pageErrors||[],toast:document.querySelector('#toast')?.innerText||null})""")
+   raise AssertionError('Quote acceptance action did not open its confirmation dialog. Browser diagnostics: '+json.dumps(diagnostics,ensure_ascii=False)) from exc
   customer.locator('#actionDialogConfirm').click()
   customer.wait_for_timeout(40)
   assert any(x['path'].endswith('/accept') for x in customer.evaluate('window.__requests'))
