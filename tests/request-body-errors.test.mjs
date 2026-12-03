@@ -57,7 +57,7 @@ function withEnv(values,run){
 
 test('AI concept endpoint returns explicit configuration errors and validates local-only model settings',async()=>{
  await withEnv({AI_PROVIDER:null,OLLAMA_BASE_URL:null,OLLAMA_MODEL:null},()=>withServer(async base=>{
-  const post=async()=>fetch(base+'/api/v1/ai/design-concepts',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({brief:'A premium rigid box for artisan chocolate packaging',categoryId:'rigid-box'})});
+  const post=async(categoryId='rigid-box')=>fetch(base+'/api/v1/ai/design-concepts',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({brief:'A premium rigid box for artisan chocolate packaging',categoryId})});
   const disabled=await post();assert.equal(disabled.status,503);assert.match((await disabled.json()).error,/Local AI is disabled/);
   process.env.AI_PROVIDER='ollama';process.env.OLLAMA_BASE_URL='not a url';
   const malformedUrl=await post();assert.equal(malformedUrl.status,503);assert.match((await malformedUrl.json()).error,/valid local Ollama URL/);
@@ -66,7 +66,7 @@ test('AI concept endpoint returns explicit configuration errors and validates lo
   process.env.OLLAMA_BASE_URL='http://127.0.0.1:11434';process.env.OLLAMA_MODEL='bad model name';
   const invalidModel=await post();assert.equal(invalidModel.status,503);assert.match((await invalidModel.json()).error,/unsupported characters/);
   process.env.OLLAMA_MODEL='llama3.2:3b';
-  const invalidCategory=await post();assert.equal(invalidCategory.status,400);assert.match((await invalidCategory.json()).error,/valid product category/);
+  const invalidCategory=await post('not-a-real-category');assert.equal(invalidCategory.status,400);assert.match((await invalidCategory.json()).error,/valid product category/);
  }));
 });
 
