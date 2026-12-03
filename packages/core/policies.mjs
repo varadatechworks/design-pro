@@ -22,5 +22,5 @@ export const FLOWS={
  proof:createWorkflow({initial:'draft',transitions:{draft:['customer_pending'],customer_pending:['approved','rejected','superseded'],rejected:['draft'],approved:['superseded'],superseded:[]}}),
  shipment:createWorkflow({initial:'prepared',transitions:{prepared:['labelled','cancelled'],labelled:['collected'],collected:['in_transit'],in_transit:['delivered','exception'],exception:['in_transit','rto','lost'],delivered:[],rto:[],lost:[],cancelled:[]}})
 };
-export function can(actor,resource,action){if(!actor?.verified||!actor?.role)return false;return allowedSimple({roles:[actor.role],roleGrants:actor.customGrants?{...DEFAULT_GRANTS,[actor.role]:actor.customGrants}:DEFAULT_GRANTS,resource,action});}
+export function can(actor,resource,action){if(actor?.verified!==true||!actor?.role)return false;return allowedSimple({roles:[actor.role],roleGrants:actor.customGrants?{...DEFAULT_GRANTS,[actor.role]:actor.customGrants}:DEFAULT_GRANTS,resource,action});}
 export function changeState(flow,current,next,actor,reason){return transition(FLOWS[flow],current,next,{actorId:actor?.id,reason,allowed:can(actor,flow==='quote'?'quotes':flow==='order'?'orders':flow==='shipment'?'shipping':'proofs',flow==='quote'?'approve':flow==='proof'?'approve':'edit')});}

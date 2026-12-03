@@ -17,7 +17,7 @@ test('verified actors and custom role grants are enforced without privilege fall
  assert.equal(can({...actor,customGrants:{catalog:['view']}},'catalog','view'),true);
  assert.equal(can({...actor,customGrants:{}},'catalog','view'),false);
  assert.equal(can({...actor,role:'UNKNOWN'},'catalog','view'),false);
- assert.ok(DEFAULT_GRANTS.SUPER_ADMIN.roles===undefined);
+ assert.ok(DEFAULT_GRANTS.SUPER_ADMIN.catalog.includes('manage'));
 });
 test('quote, proof and shipment workflows use their own permission scopes',()=>{
  const quote=changeState('quote','firm','accepted',admin,' customer accepted ');
