@@ -47,3 +47,53 @@ test('unknown routes and unpublished or missing CMS pages return safe not-found 
   assert.match((await page.json()).error,/Page not found/);
  });
 });
+
+import {createHmac} from 'node:crypto';
+
+function withEnv(values,run){
+ const previous={};for(const [key,value] of Object.entries(values)){previous[key]=process.env[key];if(value===null)delete process.env[key];else process.env[key]=value;}
+ return Promise.resolve().then(run).finally(()=>{for(const [key,value] of Object.entries(previous)){if(value===undefined)delete process.env[key];else process.env[key]=value;}});
+}
+
+test('AI concept endpoint returns explicit configuration errors and validates local-only model settings',async()=>{
+ await withEnv({AI_PROVIDER:null,OLLAMA_BASE_URL:null,OLLAMA_MODEL:null},()=>withServer(async base=>{
+  const post=async()=>fetch(base+'/api/v1/ai/design-concepts',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({brief:'A premium rigid box for artisan chocolate packaging',categoryId:'rigid-box'})});
+  const disabled=await post();assert.equal(disabled.status,503);assert.match((await disabled.json()).error,/Local AI is disabled/);
+  process.env.AI_PROVIDER='ollama';process.env.OLLAMA_BASE_URL='not a url';
+  const malformedUrl=await post();assert.equal(malformedUrl.status,503);assert.match((await malformedUrl.json()).error,/valid local Ollama URL/);
+  process.env.OLLAMA_BASE_URL='https://example.com';
+  const remote=await post();assert.equal(remote.status,503);assert.match((await remote.json()).error,/localhost/);
+  process.env.OLLAMA_BASE_URL='http://127.0.0.1:11434';process.env.OLLAMA_MODEL='bad model name';
+  const invalidModel=await post();assert.equal(invalidModel.status,503);assert.match((await invalidModel.json()).error,/unsupported characters/);
+  process.env.OLLAMA_MODEL='llama3.2:3b';
+  const invalidCategory=await post();assert.equal(invalidCategory.status,400);assert.match((await invalidCategory.json()).error,/valid product category/);
+ }));
+});
+
+test('AI concept endpoint rate-limits repeated generation attempts with HTTP 429',async()=>{
+ await withEnv({AI_PROVIDER:null,OLLAMA_BASE_URL:null,OLLAMA_MODEL:null},()=>withServer(async base=>{
+  const results=[];
+  for(let i=0;i<9;i++)results.push(await fetch(base+'/api/v1/ai/design-concepts',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({brief:'A premium rigid box for artisan chocolate packaging',categoryId:'rigid-box'})}));
+  assert.deepEqual(results.slice(0,8).map(x=>x.status),Array(8).fill(503));
+  assert.equal(results[8].status,429);
+  assert.match((await results[8].json()).error,/Too many requests/);
+ }));
+});
+
+test('payment webhook rejects invalid signatures and missing event identifiers',async()=>{
+ await withEnv({PAYMENTS_ENABLED:'true',RAZORPAY_KEY_ID:'rzp_test_key',RAZORPAY_KEY_SECRET:'test_payment_secret_123',RAZORPAY_WEBHOOK_SECRET:'test_webhook_secret_123456'},()=>withServer(async base=>{
+  const url=base+'/api/v1/payments/webhook',payload=JSON.stringify({event:'payment.captured',payload:{payment:{entity:{id:'pay_test',order_id:'order_test',amount:1000,currency:'INR',status:'captured'}}}});
+  const invalid=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json','x-razorpay-signature':'0'.repeat(64),'x-razorpay-event-id':'evt_invalid'},body:payload});
+  assert.equal(invalid.status,401);assert.match((await invalid.json()).error,/Invalid webhook signature/);
+  const signature=createHmac('sha256','test_webhook_secret_123456').update(payload).digest('hex');
+  const missingEvent=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json','x-razorpay-signature':signature},body:payload});
+  assert.equal(missingEvent.status,400);assert.match((await missingEvent.json()).error,/Missing event ID/);
+  const malformed='not-json',malformedSignature=createHmac('sha256','test_webhook_secret_123456').update(malformed).digest('hex');
+  const invalidJson=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json','x-razorpay-signature':malformedSignature,'x-razorpay-event-id':'evt_bad_json'},body:malformed});
+  assert.equal(invalidJson.status,400);
+  const accepted=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json','x-razorpay-signature':signature,'x-razorpay-event-id':'evt_unmatched_payment'},body:payload});
+  assert.equal(accepted.status,200);assert.deepEqual(await accepted.json(),{ok:true});
+  const duplicate=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json','x-razorpay-signature':signature,'x-razorpay-event-id':'evt_unmatched_payment'},body:payload});
+  assert.equal(duplicate.status,200);
+ }));
+});
