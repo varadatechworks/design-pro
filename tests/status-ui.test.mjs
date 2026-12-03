@@ -5,7 +5,7 @@ import vm from 'node:vm';
 
 const source = await readFile(new URL('../apps/web/app.js', import.meta.url), 'utf8');
 const styles = await readFile(new URL('../apps/web/styles.css', import.meta.url), 'utf8');
-const match = source.match(/function status\\(v\\)\\s*\\{[\\s\\S]*?\\n\\}/);
+const match = source.match(/function status\(v\)\s*\{[\s\S]*?\n\}/);
 assert.ok(match, 'status renderer must remain present in the storefront');
 
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({
