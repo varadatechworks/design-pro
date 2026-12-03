@@ -66,7 +66,16 @@ function renderHeroTitle(node,value){
  if(accent){node.append(document.createTextNode(' '));const em=document.createElement('em');em.textContent=accent;node.append(em);}
 }
 function renderEmpty(title,description){return `<div class="empty-list"><strong>${esc(title)}</strong><p>${esc(description)}</p></div>`;}
-function status(v){const stateName=String(v||'unknown').toLowerCase(),kind=/approved|accepted|firm|captured|delivered|closed|succeeded|active|production_ready/.test(stateName)?'positive':/rejected|cancelled|failed|exception|lost|returned|suspended/.test(stateName)?'negative':/pending|review|initiated|hold|proof|requested|submitted/.test(stateName)?'pending':'neutral';return `<span class="status-pill status-${kind}"><i aria-hidden="true"></i>${esc(String(v||'unknown').replaceAll('_',' '))}</span>`}
+function status(v){
+ const key=String(v||'unknown').trim().toLowerCase();
+ const labels={unknown:'Status unavailable',indicative:'Indicative estimate',technical_review:'Technical review required',firm:'Firm quotation',accepted:'Accepted',pending:'Pending',initiated:'Payment initiated',captured:'Payment confirmed',approved:'Approved',rejected:'Rejected',cancelled:'Cancelled',succeeded:'Completed',submitted:'Submitted',active:'Active',inactive:'Inactive',suspended:'Suspended',production_ready:'Ready for production',in_production:'In production',quality_check:'Quality inspection',ready_to_ship:'Ready to dispatch',shipped:'Dispatched',delivered:'Delivered',delivery_exception:'Delivery issue',returned:'Returned',lost:'Lost',prepared:'Shipment prepared',planned:'Planned',scheduled:'Scheduled',in_progress:'In progress',blocked:'Blocked',completed:'Completed',passed:'Passed',failed:'Failed',open:'Open',in_review:'Under review',waiting_customer:'Waiting for customer',resolved:'Resolved',closed:'Closed',requested:'Requested',hold:'On hold',proof_pending:'Proof awaiting review'};
+ const positive=new Set(['approved','accepted','firm','captured','delivered','closed','succeeded','active','production_ready','completed','passed']);
+ const negative=new Set(['rejected','cancelled','failed','delivery_exception','lost','returned','suspended','blocked']);
+ const pending=new Set(['pending','initiated','in_review','technical_review','quality_check','requested','submitted','hold','proof_pending','waiting_customer','in_production','ready_to_ship','prepared','planned','scheduled','in_progress']);
+ const kind=positive.has(key)?'positive':negative.has(key)?'negative':pending.has(key)?'pending':'neutral';
+ const label=labels[key]||key.replaceAll('_',' ').replace(/\\b\\w/g,char=>char.toUpperCase());
+ return `<span class="status-pill status-${kind}"><i aria-hidden="true"></i>${esc(label)}</span>`;
+}
 function roleName(){return state.user?.role||'CUSTOMER';}
 function isStaff(){return roleName()!=='CUSTOMER'}
 function table(headers,rows){return `<div class="table-wrap" role="region" tabindex="0" aria-label="${esc(headers.join(', '))}"><table class="data-table"><thead><tr>${headers.map(h=>`<th scope="col">${esc(h)}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table></div>`}
