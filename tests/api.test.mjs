@@ -37,7 +37,7 @@ test('admin role, inventory and operations endpoints return explicit validation 
   assert.equal((await request(baseUrl,'/admin/roles',{method:'POST',cookie:admin.cookie,csrf:admin.csrf,body:{code:'QA_REVIEWER',name:'QA reviewer',permissions:{catalog:['view']}}})).code,201);
   assert.equal((await request(baseUrl,'/admin/users/'+target.id+'/role',{method:'PUT',cookie:admin.cookie,csrf:admin.csrf,body:{role:'QA_REVIEWER'}})).code,200);
   assert.equal((await request(baseUrl,'/admin/users/'+target.id+'/role',{method:'PUT',cookie:admin.cookie,csrf:admin.csrf,body:{role:'SUPER_ADMIN'}})).code,403);
-  assert.equal((await request(baseUrl,'/admin/roles',{method:'POST',cookie:admin.cookie,csrf:admin.csrf,body:{code:'BAD',permissions:{catalog:['view']}}})).code,400);
+  assert.equal((await request(baseUrl,'/admin/roles',{method:'POST',cookie:admin.cookie,csrf:admin.csrf,body:{code:'BD',permissions:{catalog:['view']}}})).code,400);
   assert.equal((await request(baseUrl,'/admin/roles',{method:'POST',cookie:admin.cookie,csrf:admin.csrf,body:{code:'QA_PRIVILEGED',permissions:{refunds:['approve']}}})).code,403);
   assert.equal((await request(baseUrl,'/admin/roles',{method:'POST',cookie:admin.cookie,csrf:admin.csrf,body:{code:'QA_INVALID',permissions:{'Bad!':['view']}}})).code,400);
   assert.equal((await request(baseUrl,'/admin/inventory',{cookie:admin.cookie})).code,200);
