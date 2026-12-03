@@ -36,7 +36,7 @@ test('configured production rates support each cost basis and reject unknown bas
   {id:'wrong-mat',code:'skip',label:'Skip',scope:'material',material_id:'kraft',condition:'always',basis:'flat',rate_minor:999999},
   {id:'wrong-kit',code:'skip',label:'Skip',scope:'kit',material_id:'diary',condition:'always',basis:'flat',rate_minor:999999}
  ];
- const q=estimate({...base,rush:true,printSides:2,destinationCount:2},{_components:components});
+ const q=estimate({...base,rush:true,printSides:2,destinationCount:2,kitItems:{bottle:true,diary:false,pen:false,id:false,card:false}},{_components:components});
  for(const id of ['raw','setup','hour','print','finish','kit','packing','overhead','freight','rush'])assert.ok(q.breakdown.some(x=>x.code==='component-'+id),id);
  assert.equal(q.breakdown.some(x=>x.code==='component-zero'),false);
  assert.equal(q.breakdown.some(x=>x.code==='component-wrong-cat'),false);
