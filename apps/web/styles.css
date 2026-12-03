@@ -39,3 +39,12 @@
 .status-pending{background:#fff3dc;color:#875b16;border-color:#f0dfb8}
 .status-neutral{background:#efefed;color:#555650;border-color:#e1e1dc}
 .price-value[role="status"],.quote-status[role="status"]{outline-offset:4px}
+
+/* Toast v2 is the class set emitted by the live notification component. */
+.toast-v2{position:fixed;right:20px;bottom:24px;z-index:120;display:flex;align-items:center;gap:16px;max-width:min(420px,calc(100vw - 32px));padding:15px 16px;border:1px solid transparent;border-radius:8px;color:#fff;box-shadow:0 12px 32px #17130f35;font-size:13px;line-height:1.5}
+.toast-success{background:#244b39;border-color:#47745c}
+.toast-error{background:#672f2c;border-color:#a75b53}
+.toast-dismiss{flex:0 0 auto;display:grid;place-items:center;width:28px;height:28px;border:1px solid #ffffff55;border-radius:50%;background:transparent;color:inherit;font-size:20px;line-height:1;cursor:pointer}
+.toast-dismiss:hover{background:#ffffff20}
+.toast-dismiss:focus-visible{outline:2px solid #fff;outline-offset:3px}
+@media(max-width:480px){.toast-v2{right:12px;bottom:12px;max-width:calc(100vw - 24px);}}
