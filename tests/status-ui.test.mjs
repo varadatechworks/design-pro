@@ -5,13 +5,13 @@ import vm from 'node:vm';
 
 const source = await readFile(new URL('../apps/web/app.js', import.meta.url), 'utf8');
 const styles = await readFile(new URL('../apps/web/styles.css', import.meta.url), 'utf8');
-const match = source.match(/function status\\(v\\)\\s*\\{[\\s\\S]*?\\n\\}/);
+const match = source.match(/function status\(v\)\s*\{[\s\S]*?\n\}/);
 assert.ok(match, 'status renderer must remain present in the storefront');
 
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
 }[char]));
-const renderStatus = vm.runInNewContext(`${match[0]}; status`, { esc });
+const renderStatus = vm.runInNewContext(\`\${match[0]}; status\`, { esc });
 
 test('workflow statuses use explicit, non-overlapping severity states', () => {
   assert.match(renderStatus('active'), /status-positive/);
@@ -37,6 +37,6 @@ test('status labels are safely escaped and empty values have a useful fallback',
 
 test('status and toast variants have dedicated accessible visual styling', () => {
   for (const selector of ['.status-positive', '.status-negative', '.status-pending', '.status-neutral', '.toast-v2', '.toast-success', '.toast-error', '.toast-dismiss:focus-visible']) {
-    assert.ok(styles.includes(selector), `missing style: ${selector}`);
+    assert.ok(styles.includes(selector), \`missing style: \${selector}\`);
   }
 });
