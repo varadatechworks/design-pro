@@ -37,6 +37,6 @@ test('status labels are safely escaped and empty values have a useful fallback',
 
 test('status and toast variants have dedicated accessible visual styling', () => {
   for (const selector of ['.status-positive', '.status-negative', '.status-pending', '.status-neutral', '.toast-v2', '.toast-success', '.toast-error', '.toast-dismiss:focus-visible']) {
-    assert.ok(styles.includes(selector), \`missing style: \${selector}\`);
+    assert.ok(styles.includes(selector), 'missing style: ' + selector);
   }
 });
