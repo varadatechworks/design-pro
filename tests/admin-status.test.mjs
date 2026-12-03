@@ -38,7 +38,7 @@ test('admin section loading exposes a live loading state and actionable retry er
 
 test('all admin sections have explicit page metadata and loading handlers', () => {
   for (const section of ['overview','content','pages','categories','products','rates','costs','media','settings']) {
-    assert.match(source, new RegExp(section + ':\\['), 'missing title and description for ' + section);
+    assert.ok(source.includes(section + ':['), 'missing title and description for ' + section);
     assert.match(source, new RegExp("tab==='"+section+"'"), 'missing section loader for ' + section);
   }
 });
