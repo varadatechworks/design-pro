@@ -5,7 +5,7 @@ import vm from 'node:vm';
 
 const source = await readFile(new URL('../apps/web/app.js', import.meta.url), 'utf8');
 const styles = await readFile(new URL('../apps/web/styles.css', import.meta.url), 'utf8');
-const match = source.match(/function status\(v\)\s*\{[\s\S]*?\n\}/);
+const match = source.match(/function status\\(v\\)\\s*\\{[\\s\\S]*?\\n\\}/);
 assert.ok(match, 'status renderer must remain present in the storefront');
 
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({
@@ -29,8 +29,9 @@ test('workflow statuses show readable labels rather than internal enum values', 
 });
 
 test('status labels are safely escaped and empty values have a useful fallback', () => {
-  assert.match(renderStatus('<img src=x onerror=alert(1)>'), /&lt;img/);
-  assert.doesNotMatch(renderStatus('<img src=x onerror=alert(1)>'), /<img/);
+  const rendered = renderStatus('<img src=x onerror=alert(1)>');
+  assert.match(rendered, /&lt;img/i, 'untrusted markup must be HTML-escaped');
+  assert.doesNotMatch(rendered, /<img/i, 'untrusted markup must never become an HTML element');
   assert.match(renderStatus(''), />Status unavailable</);
 });
 
