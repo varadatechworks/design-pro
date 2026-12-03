@@ -1,5 +1,5 @@
 import test from 'node:test';import assert from 'node:assert/strict';
-import {estimate} from '../packages/core/estimate.mjs';
+import {estimate,formatINR} from '../packages/core/estimate.mjs';
 import {CATEGORIES} from '../packages/core/catalog.mjs';
 const base={categoryId:'welcome-kit',quantity:100,length:240,width:180,height:80,material:'premium',finish:'softtouch',kitItems:{bottle:true,diary:true,pen:true,id:true,card:true}};
 test('catalog has 16 defined product families',()=>assert.equal(CATEGORIES.length,16));
@@ -60,3 +60,43 @@ test('selected kit item costs use admin-managed kit component rates',()=>{
  assert.equal(q.breakdown.some(x=>x.code==='kit-items'),false);
  assert.equal(q.status,'indicative');
 });
+
+
+test('component pricing evaluates production bases, rush and optional finishing conditions',()=>{
+ const components=[
+  {id:'mat-basis',code:'board',label:'Board',scope:'material',material_id:'premium',condition:'always',basis:'sqm',rate_minor:12000,factor_milli:1000,waste_bps:500},
+  {id:'setup-flat',code:'setup',label:'Setup',scope:'production',condition:'always',basis:'flat',rate_minor:10000,factor_milli:1000,waste_bps:0},
+  {id:'press-hour',code:'press',label:'Press time',scope:'production',condition:'rush',basis:'hour',rate_minor:1500,factor_milli:1200,waste_bps:0},
+  {id:'print-run',code:'print',label:'Print run',scope:'production',condition:'printing',basis:'1000_impressions',rate_minor:5000,factor_milli:1000,waste_bps:0},
+  {id:'soft-touch',code:'finish',label:'Soft touch',scope:'production',condition:'finish',option_id:'softtouch',basis:'meter',rate_minor:500,factor_milli:1000,waste_bps:0},
+  {id:'kit-bottle',code:'bottle',label:'Bottle',scope:'kit',material_id:'bottle',condition:'always',basis:'piece',rate_minor:25000,factor_milli:1000,waste_bps:0},
+  {id:'packing-carton',code:'carton',label:'Carton packing',scope:'packing',condition:'always',basis:'carton',rate_minor:800,factor_milli:1000,waste_bps:0},
+  {id:'admin-overhead',code:'overhead',label:'Overhead',scope:'overhead',condition:'always',basis:'piece',rate_minor:100,factor_milli:1000,waste_bps:0},
+  {id:'freight-destination',code:'freight',label:'Destination freight',scope:'shipping',condition:'always',basis:'destination',rate_minor:1200,factor_milli:1000,waste_bps:0}
+ ];
+ const q=estimate({...base,quantity:10,unitsPerCarton:5,destinationCount:2,printSides:2,rush:true,kitItems:{bottle:true,diary:false,pen:false,id:false,card:false}}, {_components:components});
+ for(const id of ['mat-basis','setup-flat','press-hour','print-run','soft-touch','kit-bottle','packing-carton','admin-overhead','freight-destination']){
+  assert.ok(q.breakdown.some(item=>item.code==='component-'+id),id+' should contribute a configured cost line');
+ }
+ assert.equal(q.status,'indicative');
+});
+
+test('incomplete component rates remain provisional and report every missing cost scope',()=>{
+ const components=[{id:'only-material',code:'board',label:'Board',scope:'material',material_id:'premium',condition:'always',basis:'sqm',rate_minor:10000,factor_milli:1000,waste_bps:0}];
+ const q=estimate({...base,rush:true,kitItems:{bottle:true,diary:false,pen:false,id:false,card:false}}, {_components:components});
+ assert.equal(q.status,'technical_review');
+ assert.match(q.warnings.join(' '),/production operation, printing, selected finish, shipping, kit item/);
+ assert.ok(q.breakdown.some(item=>item.code==='rush'));
+});
+
+test('large production quantities, custom materials and optional review flags remain explicit',()=>{
+ const q=estimate({...base,quantity:500,destinationState:'MH',customerSuppliedMaterial:true,customDie:true,designNotes:'x'.repeat(1200)});
+ assert.equal(q.status,'technical_review');
+ assert.equal(q.config.destinationState,'MH');
+ assert.equal(q.config.designNotes.length,1000);
+ assert.ok(q.breakdown.some(item=>item.code==='spoilage'));
+ assert.ok(q.totalMinor>q.costMinor);
+ assert.throws(()=>estimate({...base,destinationState:'KARN'}),/Invalid destination state/);
+});
+
+test('INR formatting is stable for zero and paise values',()=>{assert.match(formatINR(0),/₹/);assert.match(formatINR(12345),/123\.45/);});

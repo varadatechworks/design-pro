@@ -30,7 +30,6 @@ async function body(req,max=80_000){
 async function rawBody(req,max=250_000){const parts=[];let n=0;for await(const part of req){n+=part.length;if(n>max)throw httpError(413,'Request too large');parts.push(part);}return Buffer.concat(parts);}
 function ownOrStaff(actor,userId,resource='orders'){return actor.id===userId||(actor.role!=='CUSTOMER'&&can(actor,resource,'view'));}
 function moneyInt(v,name){return strictMinorUnits(v,name);}
-function addressText(v){return String(v||'').trim().slice(0,800);}
 function safeRoleGrants(g){if(!g||typeof g!=='object'||Array.isArray(g))throw httpError(400,'Invalid role permissions');const result={};for(const [k,actions] of Object.entries(g)){if(!/^[a-z_]{2,40}$/.test(k)||!Array.isArray(actions)||actions.some(x=>!['view','create','edit','delete','approve','export','manage'].includes(x)))throw httpError(400,'Invalid permissions');result[k]=[...new Set(actions)];}return result;}
 function requireStaff(db,req,resource,action){const u=requireActor(db,req,resource,action);if(u.role==='CUSTOMER')throw httpError(403,'Staff permission required');return u;}
 function getOrder(db,id){const r=db.prepare('SELECT * FROM orders WHERE id=?').get(id);if(!r)throw httpError(404,'Order not found');return r;}
