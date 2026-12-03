@@ -9,7 +9,8 @@ test('workflow contracts cover non-object definitions, non-array transitions and
  assert.deepEqual(workflow.statuses,['draft','submitted']);
  assert.throws(()=>transition(null,'draft','submitted',{actorId:'staff',allowed:true}),/Invalid status transition/);
  assert.throws(()=>transition(workflow,'draft','submitted',{actorId:'staff',allowed:false}),/not authorized/);
- const result=transition(workflow,'draft','submitted',{actorId:'staff',allowed:true,reason:null});
+ const valid=createWorkflow({initial:'draft',transitions:{draft:['submitted'],submitted:[]}});
+ const result=transition(valid,'draft','submitted',{actorId:'staff',allowed:true,reason:null});
  assert.equal(result.reason,'');
 });
 
