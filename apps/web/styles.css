@@ -29,3 +29,13 @@
 .guest-studio-lock strong{font-family:var(--serif);font-size:22px;font-weight:500;color:#24232d;}
 .guest-studio-lock p{max-width:280px;color:#6d6670;font-size:12px;line-height:1.7;margin:10px 0 18px;}
 .guest-studio-lock .primary-button{font-size:11px;padding:13px 18px;}
+
+
+/* Workflow status semantics: distinct, readable states with non-colour cues. */
+.status-pill{display:inline-flex;align-items:center;gap:7px;line-height:1.25;white-space:nowrap;font-weight:700;letter-spacing:.01em;text-transform:none;border:1px solid transparent}
+.status-pill i{display:inline-block;width:7px;height:7px;flex:0 0 7px;border-radius:50%;background:currentColor}
+.status-positive{background:#e8f3ec;color:#276443;border-color:#cfe5d7}
+.status-negative{background:#fae9e7;color:#a33c32;border-color:#f0cfca}
+.status-pending{background:#fff3dc;color:#875b16;border-color:#f0dfb8}
+.status-neutral{background:#efefed;color:#555650;border-color:#e1e1dc}
+.price-value[role="status"],.quote-status[role="status"]{outline-offset:4px}
