@@ -145,6 +145,7 @@ export function estimate(input,rateCard={},catalog=CATEGORIES){
    else if(basis==='carton')units=cartons;
    else if(basis==='destination')units=destinationCount;
    else if(basis==='flat')units=1;
+   else throw new Error('Unsupported production cost basis: '+String(basis));
    const factor=(basis==='hour'?1:(c.factor_milli??1000)/1000);
    const baseCost=Math.round(units*factor*c.rate_minor);
    const wasteCost=Math.round(baseCost*(c.waste_bps??0)/10000);
