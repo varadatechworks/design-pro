@@ -11,7 +11,7 @@ assert.ok(match, 'status renderer must remain present in the storefront');
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
 }[char]));
-const renderStatus = vm.runInNewContext(\`\${match[0]}; status\`, { esc });
+const renderStatus = vm.runInNewContext(match[0] + '; status', { esc });
 
 test('workflow statuses use explicit, non-overlapping severity states', () => {
   assert.match(renderStatus('active'), /status-positive/);
