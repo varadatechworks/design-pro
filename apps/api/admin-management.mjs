@@ -65,6 +65,7 @@ export async function handleAdminApi({db,req,res,pathname}){
  const permission=grants[resource];if(!permission)throw fail(404,'Management resource not found');
  const action=req.method==='GET'?'view':req.method==='POST'?'create':req.method==='DELETE'?'delete':'edit';
  const allowedActor=requireActor(db,req,permission,action,{csrf:req.method!=='GET'});
+ if(allowedActor.role==='CUSTOMER')throw fail(403,'Staff permission required');
  if(['pages','content','settings','rates'].includes(resource)&&allowedActor.role!=='SUPER_ADMIN')throw fail(403,'Super Admin permission is required for this configuration');
  if(resource==='overview'&&req.method==='GET')return send(res,200,{counts:{categories:db.prepare('SELECT COUNT(*) n FROM catalog_categories WHERE active=1').get().n,products:db.prepare('SELECT COUNT(*) n FROM catalog_products WHERE active=1').get().n,pages:db.prepare('SELECT COUNT(*) n FROM cms_pages').get().n,media:db.prepare('SELECT COUNT(*) n FROM media_assets').get().n},recentAudit:rows(db,"SELECT event_type,entity_type,entity_id,at FROM audit_events WHERE entity_type IN ('category','product','cms_page','pricing','site_content','media') ORDER BY at DESC LIMIT 8")});
  if(resource==='categories'){
@@ -77,7 +78,7 @@ export async function handleAdminApi({db,req,res,pathname}){
    else{if(!db.prepare('SELECT id FROM catalog_categories WHERE id=?').get(key))throw fail(404,'Category not found');db.prepare('UPDATE catalog_categories SET name=?,tag=?,icon=?,base_minor=?,setup_minor=?,lead_days=?,materials=?,finishes=?,kind=?,active=?,sort_order=?,updated_at=? WHERE id=?').run(...data,key);audit(db,actor.id,'catalog.category.updated','category',key);}
    return send(res,req.method==='POST'?201:200,{id:key});
   }
-  if(req.method==='DELETE'){if(!id)throw fail(400,'Category ID required');if(db.prepare('SELECT id FROM catalog_products WHERE category_id=? LIMIT 1').get(id))throw fail(409,'Move or delete products in this category first');db.prepare('UPDATE catalog_categories SET active=0,updated_at=? WHERE id=?').run(now(),id);audit(db,actor.id,'catalog.category.archived','category',id);return send(res,200,{id,archived:true});}
+  if(req.method==='DELETE'){if(!id)throw fail(400,'Category ID required');if(!db.prepare('SELECT id FROM catalog_categories WHERE id=?').get(id))throw fail(404,'Category not found');if(db.prepare('SELECT id FROM catalog_products WHERE category_id=? LIMIT 1').get(id))throw fail(409,'Move or delete products in this category first');db.prepare('UPDATE catalog_categories SET active=0,updated_at=? WHERE id=?').run(now(),id);audit(db,actor.id,'catalog.category.archived','category',id);return send(res,200,{id,archived:true});}
  }
  if(resource==='products'){
   if(req.method==='GET')return send(res,200,{products:rows(db,'SELECT * FROM catalog_products ORDER BY sort_order,name').map(p=>({...p,specifications:JSON.parse(p.specifications)}))});
@@ -89,7 +90,7 @@ export async function handleAdminApi({db,req,res,pathname}){
    else{if(!db.prepare('SELECT id FROM catalog_products WHERE id=?').get(key))throw fail(404,'Product not found');db.prepare('UPDATE catalog_products SET category_id=?,name=?,slug=?,description=?,sku=?,image_url=?,specifications=?,active=?,sort_order=?,updated_at=? WHERE id=?').run(...data,key);}
    audit(db,actor.id,'catalog.product.'+(req.method==='POST'?'created':'updated'),'product',key);return send(res,req.method==='POST'?201:200,{id:key});
   }
-  if(req.method==='DELETE'){if(!id)throw fail(400,'Product ID required');db.prepare('UPDATE catalog_products SET active=0,updated_at=? WHERE id=?').run(now(),id);audit(db,actor.id,'catalog.product.archived','product',id);return send(res,200,{id,archived:true});}
+  if(req.method==='DELETE'){if(!id)throw fail(400,'Product ID required');if(!db.prepare('SELECT id FROM catalog_products WHERE id=?').get(id))throw fail(404,'Product not found');db.prepare('UPDATE catalog_products SET active=0,updated_at=? WHERE id=?').run(now(),id);audit(db,actor.id,'catalog.product.archived','product',id);return send(res,200,{id,archived:true});}
  }
  if(resource==='cost-components'){
   if(req.method==='GET')return send(res,200,{components:rows(db,'SELECT * FROM pricing_cost_components ORDER BY scope,label,effective_from DESC')});
@@ -141,7 +142,7 @@ export async function handleAdminApi({db,req,res,pathname}){
    else{if(!db.prepare('SELECT id FROM cms_pages WHERE id=?').get(key))throw fail(404,'Page not found');db.prepare('UPDATE cms_pages SET slug=?,title=?,body=?,meta_title=?,meta_description=?,published=?,updated_by=?,updated_at=? WHERE id=?').run(s,title,body,metaTitle,meta,published,actor.id,now(),key);}
    audit(db,actor.id,'cms.page.saved','cms_page',key,{slug:s,published:!!published});return send(res,req.method==='POST'?201:200,{id:key});
   }
-  if(req.method==='DELETE'){db.prepare('DELETE FROM cms_pages WHERE id=?').run(id);audit(db,actor.id,'cms.page.deleted','cms_page',id);return send(res,200,{id});}
+  if(req.method==='DELETE'){if(!db.prepare('SELECT id FROM cms_pages WHERE id=?').get(id))throw fail(404,'Page not found');db.prepare('DELETE FROM cms_pages WHERE id=?').run(id);audit(db,actor.id,'cms.page.deleted','cms_page',id);return send(res,200,{id});}
  }
  if(resource==='media'){
   if(req.method==='GET')return send(res,200,{assets:rows(db,'SELECT id,name,url,alt_text,created_by,created_at,mime_type,size_bytes FROM media_assets ORDER BY created_at DESC')});
@@ -149,7 +150,7 @@ export async function handleAdminApi({db,req,res,pathname}){
    if(x.dataUrl){const m=String(x.dataUrl).match(/^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/=]+)$/);if(!m)throw fail(400,'Upload a PNG, JPEG or WebP image');mime=m[1];const bin=Buffer.from(m[2],'base64'),valid=mime==='image/png'?bin.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])):mime==='image/jpeg'?bin[0]===255&&bin[1]===216&&bin[2]===255:bin.length>=12&&bin.toString('ascii',0,4)==='RIFF'&&bin.toString('ascii',8,12)==='WEBP';if(!bin.length||bin.length>2*1024*1024||bin.toString('base64')!==m[2]||!valid)throw fail(400,'Image content does not match PNG, JPEG or WebP format (max 2 MB)');dataUrl=x.dataUrl;size=bin.length;}
    else if(!/^https:\/\//i.test(url))throw fail(400,'Provide an HTTPS image URL or upload an image');
    const key=newId('med');if(dataUrl)url='/api/v1/media/'+key;db.prepare('INSERT INTO media_assets(id,name,url,alt_text,created_by,created_at,data_url,mime_type,size_bytes) VALUES (?,?,?,?,?,?,?,?,?)').run(key,name,url,alt,actor.id,now(),dataUrl,mime,size);audit(db,actor.id,'media.asset.created','media',key,{sizeBytes:size,mimeType:mime});return send(res,201,{id:key,url});}
-  if(req.method==='DELETE'){db.prepare('DELETE FROM media_assets WHERE id=?').run(id);audit(db,actor.id,'media.asset.deleted','media',id);return send(res,200,{id});}
+  if(req.method==='DELETE'){if(!db.prepare('SELECT id FROM media_assets WHERE id=?').get(id))throw fail(404,'Media asset not found');db.prepare('DELETE FROM media_assets WHERE id=?').run(id);audit(db,actor.id,'media.asset.deleted','media',id);return send(res,200,{id});}
  }
  if(resource==='settings'){
   if(req.method==='GET')return send(res,200,{settings:Object.fromEntries(rows(db,'SELECT key,value FROM settings'))});
