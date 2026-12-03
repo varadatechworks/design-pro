@@ -13,12 +13,13 @@ import {DEFAULT_GRANTS,FLOWS,can,changeState} from '../../packages/core/policies
 import {planRefund} from '../../packages/skeleton/refunds.mjs';
 import {verifyCheckoutSignature,verifyWebhook} from '../../packages/skeleton/signatures.mjs';
 import {migrateAdmin,publicCatalog,getRateCard,handleAdminApi} from './admin-management.mjs';
+import {consumeRateLimit} from '../../packages/core/rate-limit.mjs';
 
 const WEB_ROOT=resolve(fileURLToPath(new URL('../web/',import.meta.url)));
 const PROD=process.env.NODE_ENV==='production';
 function httpError(code,message,publicMessage=false){return Object.assign(new Error(message),{status:code,publicMessage});}
 function safeJson(res,status,data){const body=JSON.stringify(data);res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Referrer-Policy':'strict-origin-when-cross-origin'});res.end(body);}
-function rateLimit(rate,req,group,max){const k=(req.socket.remoteAddress||'?')+':'+group;const t=Date.now(),window=60_000,old=rate.get(k)||[];const valid=old.filter(x=>t-x<window);if(valid.length>=max)throw httpError(429,'Too many requests. Try again shortly.');valid.push(t);rate.set(k,valid);if(rate.size>50000)rate.clear();}
+function rateLimit(rate,req,group,max){const k=(req.socket.remoteAddress||'?')+':'+group;if(!consumeRateLimit(rate,k,max))throw httpError(429,'Too many requests. Try again shortly.');}
 async function body(req,max=80_000){
  const raw=await rawBody(req,max);
  if(raw.length&&!/^application\/json(?:;|$)/i.test(String(req.headers['content-type']||'')))throw httpError(415,'Send JSON with Content-Type: application/json.');
