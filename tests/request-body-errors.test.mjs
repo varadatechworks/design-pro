@@ -8,7 +8,7 @@ async function withServer(run){
  const server=createServer(db);
  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
  const base='http://127.0.0.1:'+server.address().port;
- try{return await run(base);}finally{await new Promise(resolve=>server.close(resolve));db.close();}
+ try{return await run(base,db);}finally{await new Promise(resolve=>server.close(resolve));db.close();}
 }
 
 test('JSON endpoints reject unsupported media types with an actionable 415 response',async()=>{
@@ -129,4 +129,28 @@ test('AI concept generation handles provider failures and sanitizes successful m
    assert.equal(data.model,'llama3.2:3b');
   });
  }));
+});
+
+test('static assets, published CMS pages and managed media have safe response headers and content',async()=>{
+ await withServer(async(base,db)=>{
+  const home=await fetch(base+'/');
+  assert.equal(home.status,200);assert.match(home.headers.get('content-type'),/text\/html/);
+  assert.match(home.headers.get('content-security-policy'),/default-src 'self'/);
+  const admin=await fetch(base+'/admin');
+  assert.equal(admin.status,200);assert.match(await admin.text(),/DesignPro/);
+  const asset=await fetch(base+'/assets/brand.svg');
+  assert.equal(asset.status,200);assert.match(asset.headers.get('content-type'),/image\/svg\+xml/);
+  db.prepare('INSERT INTO cms_pages(id,slug,title,body,meta_title,meta_description,published,updated_by,updated_at) VALUES (?,?,?,?,?,?,?,?,?)').run('page-live','about-us','About DesignPro','Safe text\n<script>alert(1)</script>','About','About page',1,'system','2026-12-04T00:00:00.000Z');
+  db.prepare('INSERT INTO cms_pages(id,slug,title,body,published,updated_by,updated_at) VALUES (?,?,?,?,?,?,?)').run('page-draft','draft-page','Draft page','Not public',0,'system','2026-12-04T00:00:00.000Z');
+  const page=await fetch(base+'/pages/about-us');
+  assert.equal(page.status,200);const html=await page.text();
+  assert.match(html,/&lt;script&gt;alert\(1\)&lt;\/script&gt;/);assert.doesNotMatch(html,/<script>alert/);
+  assert.equal((await fetch(base+'/pages/draft-page')).status,404);
+  const bytes=Buffer.from('designpro-managed-image');
+  db.prepare('INSERT INTO media_assets(id,name,url,alt_text,created_by,created_at,data_url,mime_type,size_bytes) VALUES (?,?,?,?,?,?,?,?,?)').run('media-live','Logo','/api/v1/media/media-live','Logo','system','2026-12-04T00:00:00.000Z','data:image/png;base64,'+bytes.toString('base64'),'image/png',bytes.length);
+  const media=await fetch(base+'/api/v1/media/media-live');
+  assert.equal(media.status,200);assert.equal(media.headers.get('content-type'),'image/png');
+  assert.deepEqual(Buffer.from(await media.arrayBuffer()),bytes);
+  assert.equal((await fetch(base+'/api/v1/media/missing')).status,404);
+ });
 });
