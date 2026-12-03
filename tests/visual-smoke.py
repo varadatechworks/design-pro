@@ -34,6 +34,7 @@ BASE_MOCK={
 MOCK_SCRIPT=r'''window.__requests=[];
 window.fetch=async(u,opts={})=>{const requestUrl=String(u),path=requestUrl.split('?')[0],method=opts.method||'GET';window.__requests.push({path:requestUrl,method,body:opts.body||null});
  if(path.endsWith('/estimate'))return {ok:true,status:200,json:async()=>({quantity:20,totalMinor:160000,unitInclTaxMinor:8000,netMinor:130000,costMinor:110000,taxMinor:30000,status:'indicative',breakdown:[{label:'Production',costMinor:110000}],warnings:['Illustrative pricing, not a firm quote.'],leadDays:7})};
+ if(path==='/api/v1/auth/login'&&method==='POST')return {ok:true,status:200,json:async()=>({user:{id:'u1',role:'CUSTOMER',displayName:'Aarav Patel',email:'qa@example.test'},csrf:'mockcsrf'})};
  if(method!=='GET')return {ok:true,status:200,json:async()=>({message:'UAT request accepted',id:'mock_action'})};
  const data=window.__mock[path];const success=!!data&&!data.error;
  return {ok:success,status:success?200:401,json:async()=>data||{error:'Not signed in'}};
@@ -221,6 +222,20 @@ def page_setup(browser,viewport,role):
  assert not page.evaluate('document.documentElement.scrollWidth > innerWidth'),'Unexpected horizontal overflow after design studio interaction'
  return page,errors
 
+def guest_page_setup(browser,viewport):
+ page=browser.new_page(viewport=viewport,device_scale_factor=1)
+ errors=[];page.on('pageerror',lambda error:errors.append(str(error)))
+ page.set_content(HTML)
+ page.add_style_tag(content=CSS)
+ mock={**BASE_MOCK,'/api/v1/catalog':CATALOG,'/api/v1/site-content':{'content':{'heroTitle':'Beyond ordinary. | Made for wonder.'},'pages':[]},'/api/v1/auth/me':{'error':'Not signed in'}}
+ page.evaluate('(x)=>window.__mock=x',mock)
+ page.add_script_tag(content=MOCK_SCRIPT)
+ page.add_script_tag(content=SCRIPT)
+ page.wait_for_function("() => document.querySelector('#guestStudioLock') !== null",timeout=5000)
+ page.wait_for_function("() => document.querySelector('#grandTotal')?.textContent !== 'Calculating…' && document.querySelector('#grandTotal')?.textContent !== '—'",timeout=5000)
+ return page,errors
+
+
 def run():
  global CATALOG
  # Stable catalog snapshot from the app catalog module.
@@ -355,7 +370,35 @@ def run():
   assert any(x['path'].endswith('/accept') for x in customer.evaluate('window.__requests'))
   assert not errors,errors
   customer.close()
+  guest,guest_errors=guest_page_setup(browser,{'width':390,'height':844})
+  # Guests retain product configuration and live estimates, but every design editor control is disabled.
+  assert guest.locator('#guestStudioLock').is_visible()
+  assert guest.locator('#leftStudioTools').get_attribute('aria-disabled')=='true'
+  for selector in ['#faceTextInput','#faceColorInput','#shapePreset','#customShapeUpload','#customFontUpload','#artworkUpload','#faceImageUpload']:
+   assert guest.locator(selector).is_disabled(),f'Guest must not be able to focus or operate {selector}'
+  for selector in ['#productSelect','#materialSelect','#finishSelect','#quantityInput','#stateSelect','#destinationCountInput','#rotationSlider','#viewFront']:
+   assert not guest.locator(selector).is_disabled(),f'Guest product preview control unexpectedly disabled: {selector}'
+  guest.locator('#quantityInput').fill('25')
+  guest.wait_for_function("() => (window.__requests||[]).some(request => request.path.split('?')[0]==='/api/v1/estimate' && JSON.parse(request.body||'{}').quantity===25)",timeout=3000)
+  assert not guest.evaluate("() => (window.__requests||[]).some(request => request.method==='POST' && request.path.split('?')[0]==='/api/v1/quotes')"),'Guest configuration must not create a quotation'
+  guest.locator('#saveQuoteButton').click()
+  assert guest.locator('#authModal').is_visible(),'Saving a guest estimate must request sign-in'
+  assert not guest.evaluate("() => (window.__requests||[]).some(request => request.method==='POST' && request.path.split('?')[0]==='/api/v1/quotes')")
+  guest.locator('#authEmail').fill('qa@example.test')
+  guest.locator('#authPassword').fill('TestPassword123!')
+  guest.locator('#authSubmit').click()
+  guest.wait_for_function("() => !document.querySelector('#guestStudioLock')",timeout=3000)
+  assert guest.locator('#leftStudioTools').get_attribute('aria-disabled')=='false'
+  for selector in ['#faceTextInput','#faceColorInput','#shapePreset','#customShapeUpload','#customFontUpload','#artworkUpload','#faceImageUpload']:
+   assert not guest.locator(selector).is_disabled(),f'Signed-in design control remained disabled: {selector}'
+  assert guest.locator('#accountButton').inner_text().startswith('Aarav')
+  guest.locator('#accountButton').click()
+  guest.wait_for_function("() => document.querySelector('#guestStudioLock') !== null",timeout=3000)
+  assert guest.locator('#leftStudioTools').get_attribute('aria-disabled')=='true'
+  assert guest.locator('#shapePreset').is_disabled(),'Signing out must re-lock design tools'
+  assert not guest_errors,guest_errors
+  guest.close()
   browser.close()
- print('VISUAL SMOKE PASS: 375px, 390px, 768px and 1440px; admin navigation, eligible shipment, order detail, UAT dialog and customer quote acceptance.')
+ print('VISUAL SMOKE PASS: 375px, 390px, 768px and 1440px; admin navigation, eligible shipment, order detail, UAT dialog, quote acceptance and guest/authenticated design-tool access.')
 
 if __name__=='__main__':run()
