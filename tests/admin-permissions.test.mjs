@@ -37,7 +37,7 @@ test('management APIs enforce staff and super-admin boundaries and return consis
   assert.equal((await call(base,'/api/v1/admin/management/categories',{cookie:customer.cookie})).status,403);
   assert.equal((await call(base,'/api/v1/admin/management/categories',{cookie:manager.cookie})).status,200);
   assert.equal((await call(base,'/api/v1/admin/management/pages',{cookie:manager.cookie})).status,403);
-  assert.equal((await call(base,'/api/v1/admin/management/categories',{cookie:admin.cookie,method:'PATCH',body:{}})).status,405);
+  assert.equal((await call(base,'/api/v1/admin/management/categories',{cookie:admin.cookie,csrf:admin.csrf,method:'PATCH',body:{}})).status,405);
   assert.equal((await call(base,'/api/v1/admin/management/categories/missing',{cookie:admin.cookie,method:'DELETE',csrf:admin.csrf})).status,404);
   assert.equal((await call(base,'/api/v1/admin/management/products/missing',{cookie:admin.cookie,method:'DELETE',csrf:admin.csrf})).status,404);
   assert.equal((await call(base,'/api/v1/admin/management/pages/missing',{cookie:admin.cookie,method:'DELETE',csrf:admin.csrf})).status,404);
