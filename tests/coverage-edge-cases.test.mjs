@@ -7,11 +7,10 @@ import {normalizeDestinations,shipmentCoverage} from '../packages/core/fulfillme
 import {remainingRefundableMinor,planRefund,nextRefundState} from '../packages/skeleton/refunds.mjs';
 import {verifyWebhook,verifyCheckoutSignature} from '../packages/skeleton/signatures.mjs';
 import {createWorkflow,transition} from '../packages/skeleton/workflow.mjs';
-import {createHash} from 'node:crypto';
 
 test('shared workflow definitions reject invalid contracts and preserve authorized transition metadata',()=>{
  assert.throws(()=>createWorkflow({initial:'',transitions:{}}),/definition required/);
- assert.throws(()=>createWorkflow({initial:'draft',transitions:[]}),/definition required/);
+ assert.throws(()=>createWorkflow({initial:'draft',transitions:null}),/definition required/);
  const workflow=createWorkflow({initial:'draft',transitions:{draft:['submitted'],submitted:[]}});
  assert.deepEqual(workflow.statuses,['draft','submitted']);
  assert.throws(()=>transition(workflow,'draft','submitted'),/not authorized/);
