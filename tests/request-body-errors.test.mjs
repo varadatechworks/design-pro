@@ -97,3 +97,36 @@ test('payment webhook rejects invalid signatures and missing event identifiers',
   assert.equal(duplicate.status,200);
  }));
 });
+
+async function withOllamaMock(responseFactory,run){
+ const original=globalThis.fetch;
+ globalThis.fetch=async(input,init)=>String(input)==='http://127.0.0.1:11434/api/generate'?responseFactory():original(input,init);
+ try{return await run();}finally{globalThis.fetch=original;}
+}
+
+test('AI concept generation handles provider failures and sanitizes successful model output',async()=>{
+ await withEnv({AI_PROVIDER:'ollama',OLLAMA_BASE_URL:'http://127.0.0.1:11434',OLLAMA_MODEL:'llama3.2:3b'},()=>withServer(async base=>{
+  const post=()=>fetch(base+'/api/v1/ai/design-concepts',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({brief:'A premium rigid box for artisan chocolate packaging',categoryId:'rigid-box'})});
+  await withOllamaMock(()=>new Response('{}',{status:503}),async()=>{
+   const r=await post();assert.equal(r.status,502);assert.match((await r.json()).error,/could not generate/);
+  });
+  await withOllamaMock(()=>new Response('not-json',{status:200}),async()=>{
+   const r=await post();assert.equal(r.status,502);assert.match((await r.json()).error,/unreadable response/);
+  });
+  await withOllamaMock(()=>new Response(JSON.stringify({response:'not-json'}),{status:200}),async()=>{
+   const r=await post();assert.equal(r.status,502);assert.match((await r.json()).error,/not valid structured JSON/);
+  });
+  await withOllamaMock(()=>new Response(JSON.stringify({response:'[]'}),{status:200}),async()=>{
+   const r=await post();assert.equal(r.status,502);assert.match((await r.json()).error,/must be a JSON object/);
+  });
+  const modelOutput={conceptName:'<b>Chocolate</b> box',direction:'<script>ignore</script> Elegant shelf-ready packaging',shape:'unknown',palette:{front:'#abcdef',back:'invalid'},sideText:{front:'<b>Premium</b> chocolate'},material:'invalid-material',finish:'invalid-finish',questions:['<i>What is the audience?</i>','  ','Confirm print volume']};
+  await withOllamaMock(()=>new Response(JSON.stringify({response:JSON.stringify(modelOutput)}),{status:200}),async()=>{
+   const r=await post();assert.equal(r.status,200);const data=await r.json();
+   assert.equal(data.conceptName,'Chocolate box');assert.equal(data.shape,'rectangular');
+   assert.equal(data.palette.front,'#ABCDEF');assert.match(data.palette.back,/^#[0-9A-F]{6}$/);
+   assert.equal(data.sideText.front,'Premium chocolate');assert.notEqual(data.material,'invalid-material');assert.notEqual(data.finish,'invalid-finish');
+   assert.deepEqual(data.questions,['What is the audience?','Confirm print volume']);
+   assert.equal(data.model,'llama3.2:3b');
+  });
+ }));
+});
