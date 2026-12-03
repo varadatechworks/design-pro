@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
 
 const source = await readFile(new URL('../apps/web/app.js', import.meta.url), 'utf8');
+const styles = await readFile(new URL('../apps/web/styles.css', import.meta.url), 'utf8');
 const match = source.match(/function status\\(v\\)\\s*\\{[\\s\\S]*?\\n\\}/);
 assert.ok(match, 'status renderer must remain present in the storefront');
 
@@ -31,4 +32,10 @@ test('status labels are safely escaped and empty values have a useful fallback',
   assert.match(renderStatus('<img src=x onerror=alert(1)>'), /&lt;img/);
   assert.doesNotMatch(renderStatus('<img src=x onerror=alert(1)>'), /<img/);
   assert.match(renderStatus(''), />Status unavailable</);
+});
+
+test('status and toast variants have dedicated accessible visual styling', () => {
+  for (const selector of ['.status-positive', '.status-negative', '.status-pending', '.status-neutral', '.toast-v2', '.toast-success', '.toast-error', '.toast-dismiss:focus-visible']) {
+    assert.ok(styles.includes(selector), `missing style: ${selector}`);
+  }
 });
