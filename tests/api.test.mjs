@@ -21,3 +21,32 @@ test('full quote -> firm -> acceptance -> order workflow and access controls',as
  assert.equal((await request(base,'/payments/initiate',{method:'POST',cookie:buyer.cookie,csrf:buyer.csrf,body:{orderId:order.body.id}})).code,503);
  }finally{await new Promise(resolve=>server.close(resolve));db.close();}
 });
+
+test('admin role, inventory and operations endpoints return explicit validation and workflow status codes',async()=>{
+ const {db,server}=setup();createUser(db,{email:'operator@test.example',displayName:'Operator One',password:'Operator Password 1!'});
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));const baseUrl=`http://127.0.0.1:${server.address().port}`;
+ try{
+  const admin=await login(baseUrl,'admin@test.example','A strong test password !');
+  const target=db.prepare("SELECT id FROM users WHERE email='operator@test.example'").get();
+  assert.equal((await request(baseUrl,'/admin/users',{cookie:admin.cookie})).code,200);
+  assert.equal((await request(baseUrl,'/admin/roles',{cookie:admin.cookie})).code,200);
+  assert.equal((await request(baseUrl,'/admin/dashboard',{cookie:admin.cookie})).code,200);
+  assert.equal((await request(baseUrl,'/admin/users/'+admin.user.id+'/role',{method:'PUT',cookie:admin.cookie,csrf:admin.csrf,body:{role:'SALES'}})).code,403);
+  assert.equal((await request(baseUrl,'/admin/users/not-a-user/role',{method:'PUT',cookie:admin.cookie,csrf:admin.csrf,body:{role:'SALES'}})).code,404);
+  assert.equal((await request(baseUrl,'/admin/users/'+target.id+'/role',{method:'PUT',cookie:admin.cookie,csrf:admin.csrf,body:{role:'NOT_A_ROLE'}})).code,400);
+  assert.equal((await request(baseUrl,'/admin/roles',{method:'POST',cookie:admin.cookie,csrf:admin.csrf,body:{code:'QA_REVIEWER',name:'QA reviewer',permissions:{catalog:['view']}}})).code,201);
+  assert.equal((await request(baseUrl,'/admin/users/'+target.id+'/role',{method:'PUT',cookie:admin.cookie,csrf:admin.csrf,body:{role:'QA_REVIEWER'}})).code,200);
+  assert.equal((await request(baseUrl,'/admin/users/'+target.id+'/role',{method:'PUT',cookie:admin.cookie,csrf:admin.csrf,body:{role:'SUPER_ADMIN'}})).code,403);
+  assert.equal((await request(baseUrl,'/admin/roles',{method:'POST',cookie:admin.cookie,csrf:admin.csrf,body:{code:'BAD',permissions:{catalog:['view']}}})).code,400);
+  assert.equal((await request(baseUrl,'/admin/roles',{method:'POST',cookie:admin.cookie,csrf:admin.csrf,body:{code:'QA_PRIVILEGED',permissions:{refunds:['approve']}}})).code,403);
+  assert.equal((await request(baseUrl,'/admin/roles',{method:'POST',cookie:admin.cookie,csrf:admin.csrf,body:{code:'QA_INVALID',permissions:{'Bad!':['view']}}})).code,400);
+  assert.equal((await request(baseUrl,'/admin/inventory',{cookie:admin.cookie})).code,200);
+  assert.equal((await request(baseUrl,'/admin/inventory',{method:'POST',cookie:admin.cookie,csrf:admin.csrf,body:{name:''}})).code,400);
+  assert.equal((await request(baseUrl,'/admin/inventory',{method:'POST',cookie:admin.cookie,csrf:admin.csrf,body:{name:'Paper stock',available:-1,reorderLevel:5}})).code,400);
+  assert.equal((await request(baseUrl,'/admin/inventory',{method:'POST',cookie:admin.cookie,csrf:admin.csrf,body:{name:'Paper stock',unit:'kg',available:120,reorderLevel:20}})).code,201);
+  assert.equal((await request(baseUrl,'/admin/work-orders',{cookie:admin.cookie})).code,200);
+  assert.equal((await request(baseUrl,'/admin/work-orders',{method:'POST',cookie:admin.cookie,csrf:admin.csrf,body:{orderId:'missing-order'}})).code,404);
+  assert.equal((await request(baseUrl,'/admin/quality-inspections',{cookie:admin.cookie})).code,200);
+  assert.equal((await request(baseUrl,'/admin/quality-inspections',{method:'POST',cookie:admin.cookie,csrf:admin.csrf,body:{orderId:'missing-order',result:'passed',sampleQty:1,notes:'Inspection completed'}})).code,404);
+ }finally{await new Promise(resolve=>server.close(resolve));db.close();}
+});
