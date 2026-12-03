@@ -246,6 +246,16 @@ def run():
   browser=p.chromium.launch(executable_path=os.environ.get('CHROMIUM_PATH') or shutil.which('chromium') or shutil.which('chromium-browser') or p.chromium.executable_path,headless=True,args=['--no-sandbox'])
   for width in (375,768,1440):
    pg,errors=page_setup(browser,{'width':width,'height':900},'SUPER_ADMIN')
+   if width==375:
+    # Verify the mobile navigation opens and closes through actual pointer interaction.
+    menu=pg.locator('#menuToggle')
+    assert menu.is_visible(),'Mobile navigation toggle must be visible at 375px'
+    menu.click()
+    assert menu.get_attribute('aria-expanded')=='true'
+    assert pg.locator('.nav.menu-open').count()==1
+    pg.locator('.nav a').first.click()
+    assert menu.get_attribute('aria-expanded')=='false'
+    assert pg.locator('.nav.menu-open').count()==0
    assert pg.locator('.portal-sidebar').count()==1
    assert pg.locator('.mini-stat').count()>=4
    pg.evaluate("""() => {
@@ -384,6 +394,21 @@ def run():
   guest.locator('#saveQuoteButton').click()
   assert guest.locator('#authModal').is_visible(),'Saving a guest estimate must request sign-in'
   assert not guest.evaluate("() => (window.__requests||[]).some(request => request.method==='POST' && request.path.split('?')[0]==='/api/v1/quotes')")
+  # Exercise the real estimate failure path and subsequent recovery on a mobile viewport.
+  guest.evaluate("""() => {
+   window.__originalMockFetch=window.fetch;
+   window.fetch=async (url,options={}) => {
+    if(String(url).split('?')[0]==='/api/v1/estimate') return {ok:false,status:503,json:async()=>({error:'Estimate service temporarily unavailable'})};
+    return window.__originalMockFetch(url,options);
+   };
+  }""")
+  guest.locator('#quantityInput').fill('26')
+  guest.wait_for_function("() => document.querySelector('#unitPrice')?.textContent.includes('temporarily unavailable') && document.querySelector('#grandTotal')?.textContent==='—'",timeout=3000)
+  assert guest.locator('#grandTotal').get_attribute('role')=='status'
+  assert guest.locator('#saveQuoteButton').is_disabled(),'A failed estimate must never be submittable'
+  guest.evaluate("() => { window.fetch=window.__originalMockFetch; }")
+  guest.locator('#quantityInput').fill('27')
+  guest.wait_for_function("() => document.querySelector('#grandTotal')?.textContent.includes('₹') && !document.querySelector('#saveQuoteButton')?.disabled",timeout=3000)
   guest.locator('#authEmail').fill('qa@example.test')
   guest.locator('#authPassword').fill('TestPassword123!')
   guest.locator('#authSubmit').click()
