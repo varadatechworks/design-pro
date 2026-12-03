@@ -15,7 +15,7 @@ test('JSON endpoints reject unsupported media types with an actionable 415 respo
  await withServer(async base=>{
   const response=await fetch(base+'/api/v1/ai/design-concepts',{method:'POST',headers:{'Content-Type':'text/plain'},body:'{}'});
   assert.equal(response.status,415);
-  assert.match((await response.json()).error,/Content-Type: application\\/json/);
+  assert.ok((await response.json()).error.includes('application/json'));
  });
 });
 
