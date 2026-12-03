@@ -34,4 +34,6 @@ test('rate limit rejects invalid contracts rather than silently bypassing thrott
  assert.throws(()=>consumeRateLimit({},'client',1),TypeError);
  assert.throws(()=>consumeRateLimit(new Map(),' ',1),TypeError);
  assert.throws(()=>consumeRateLimit(new Map(),'client',0),TypeError);
+ assert.throws(()=>consumeRateLimit(new Map(),'client',1,{maxKeys:0}),TypeError);
+ assert.throws(()=>consumeRateLimit(new Map(),'client',1,{windowMs:0}),TypeError);
 });
