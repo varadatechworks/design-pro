@@ -103,7 +103,7 @@ test('admin management edit, archive, validation and empty-state API contracts',
   assert.equal(product.code,201);
   assert.equal((await call('/api/v1/admin/management/products/'+product.body.id,'PUT',{categoryId:'product-category',name:'Ops Product Updated',slug:'ops-product-updated',active:false})).code,200);
   assert.equal((await call('/api/v1/admin/management/products/'+product.body.id,'DELETE')).code,200);
-  assert.equal((await call('/api/v1/admin/management/categories/product-category','DELETE')).code,200);
+  assert.equal((await call('/api/v1/admin/management/categories/product-category','DELETE')).code,409,'Archived products remain linked and prevent category deletion');
   assert.equal((await call('/api/v1/admin/management/products','POST',{categoryId:'missing',name:'Invalid',slug:'invalid-product'})).code,400);
 
   const today=new Date().toISOString().slice(0,10);
@@ -113,6 +113,16 @@ test('admin management edit, archive, validation and empty-state API contracts',
   rateBody.categoryId='rate-category';
   assert.equal((await call('/api/v1/admin/management/rates','POST',rateBody)).code,200);
   assert.equal((await call('/api/v1/admin/management/rates','PUT',{...rateBody,baseUnitMinor:1500})).code,200);
+  const costBody={code:'ops-material',label:'Operations material',scope:'material',categoryId:'rate-category',materialId:'greyboard',condition:'always',basis:'sqm',rateMinor:450,factorMilli:1000,wasteBps:250,effectiveFrom:today};
+  const cost=await call('/api/v1/admin/management/cost-components','POST',costBody);
+  assert.equal(cost.code,201);
+  const upserted=await call('/api/v1/admin/management/cost-components','POST',{...costBody,rateMinor:500});
+  assert.equal(upserted.code,201);
+  assert.equal(upserted.body.id,cost.body.id,'same effective-dated component should be updated, not duplicated');
+  assert.equal((await call('/api/v1/admin/management/cost-components/'+cost.body.id,'PUT',{...costBody,label:'Updated material'})).code,200);
+  assert.equal((await call('/api/v1/admin/management/cost-components/'+cost.body.id,'DELETE')).code,200);
+  assert.equal((await call('/api/v1/admin/management/cost-components/not-found','DELETE')).code,404);
+
 
   assert.equal((await call('/api/v1/admin/management/not-a-resource')).code,404);
   assert.equal((await call('/api/v1/admin/management/overview','PATCH',{})).code,405);
