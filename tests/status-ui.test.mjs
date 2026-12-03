@@ -5,6 +5,7 @@ import vm from 'node:vm';
 
 const source = await readFile(new URL('../apps/web/app.js', import.meta.url), 'utf8');
 const styles = await readFile(new URL('../apps/web/styles.css', import.meta.url), 'utf8');
+const html = await readFile(new URL('../apps/web/index.html', import.meta.url), 'utf8');
 const match = source.match(/function status\(v\)\s*\{[\s\S]*?\n\}/);
 assert.ok(match, 'status renderer must remain present in the storefront');
 
@@ -39,4 +40,21 @@ test('status and toast variants have dedicated accessible visual styling', () =>
   for (const selector of ['.status-positive', '.status-negative', '.status-pending', '.status-neutral', '.toast-v2', '.toast-success', '.toast-error', '.toast-dismiss:focus-visible']) {
     assert.ok(styles.includes(selector), 'missing style: ' + selector);
   }
+});
+
+
+test('customer-facing pages expose accessible feedback for estimates, authentication and actions', () => {
+  for (const selector of [
+    'id="grandTotal" role="status" aria-live="polite"',
+    'id="quoteStatus" role="status" aria-live="polite"',
+    'id="toast" role="status" aria-live="polite"',
+    'id="authError" role="alert" aria-live="assertive"',
+    'id="actionDialogError" class="dialog-error" role="alert"',
+    'id="productCatalogGrid" class="product-catalog-grid" aria-live="polite"'
+  ]) {
+    assert.ok(html.includes(selector), 'missing accessible feedback region: ' + selector);
+  }
+  assert.match(html, /class="empty-workspace"/, 'signed-out workspace must explain the empty state');
+  assert.match(html, /Sign in to see your quotations, orders, proofs and deliveries/);
+  assert.match(html, /technical proof is required before manufacturing/i);
 });
