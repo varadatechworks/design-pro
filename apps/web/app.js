@@ -73,7 +73,7 @@ function status(v){
  const negative=new Set(['rejected','cancelled','failed','delivery_exception','lost','returned','suspended','blocked']);
  const pending=new Set(['pending','initiated','in_review','technical_review','quality_check','requested','submitted','hold','proof_pending','waiting_customer','in_production','ready_to_ship','prepared','planned','scheduled','in_progress']);
  const kind=positive.has(key)?'positive':negative.has(key)?'negative':pending.has(key)?'pending':'neutral';
- const label=labels[key]||key.replaceAll('_',' ').replace(/\\b\\w/g,char=>char.toUpperCase());
+ const label=labels[key]||key.replaceAll('_',' ').replace(/\b\w/g,char=>char.toUpperCase());
  return `<span class="status-pill status-${kind}"><i aria-hidden="true"></i>${esc(label)}</span>`;
 }
 function roleName(){return state.user?.role||'CUSTOMER';}
