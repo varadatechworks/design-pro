@@ -28,6 +28,7 @@ test('destination normalization handles optional contacts and malformed collecti
  assert.equal(normalizeDestinations({destinations:[{...base,phone:null}],quantity:4,expectedCount:1})[0].phone,null);
  assert.equal(normalizeDestinations({destinations:[{...base,phone:''}],quantity:4,expectedCount:1})[0].phone,null);
  assert.equal(normalizeDestinations({destinations:[{...base,phone:'+91 98765 43210'}],quantity:4,expectedCount:1})[0].phone,'+91 98765 43210');
+ assert.equal(normalizeDestinations({destinations:[{...base,phone:1234567890}],quantity:4,expectedCount:1})[0].phone,'1234567890');
  for(const input of [
   {destinations:'not-an-array',quantity:4,expectedCount:1},
   {destinations:[null],quantity:4,expectedCount:1},
@@ -36,7 +37,6 @@ test('destination normalization handles optional contacts and malformed collecti
   {destinations:[{...base,address:'short'}],quantity:4,expectedCount:1},
   {destinations:[{...base,recipient:'x'}],quantity:4,expectedCount:1},
   {destinations:[{...base,quantity:1.5}],quantity:4,expectedCount:1},
-  {destinations:[{...base,phone:1234567890}],quantity:4,expectedCount:1},
   {destinations:[{...base}],quantity:4,expectedCount:0},
   {destinations:[{...base}],quantity:0,expectedCount:1}
  ])assert.throws(()=>normalizeDestinations(input));
