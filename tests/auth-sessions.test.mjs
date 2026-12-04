@@ -30,6 +30,8 @@ test('session creation, profile projection, cookie flags and normalized user loo
   assert.throws(()=>csrfCheck(db,request(session.token,'POST','wrong-token')),error=>error.status===403);
   assert.throws(()=>requireActor(db,request(session.token,'POST'), 'catalog','view'),error=>error.status===403);
   assert.equal(requireActor(db,request(session.token,'GET'),'catalog','view').id,user.id);
+  assert.equal(requireActor(db,request(session.token,'HEAD'),'catalog','view').id,user.id);
+  assert.equal(requireActor(db,request(session.token,'OPTIONS'),'catalog','view').id,user.id);
   assert.throws(()=>requireActor(db,request(session.token,'POST',session.csrf),'users','manage'),error=>error.status===403);
   clearSession(db,request(session.token));
   assert.equal(sessionFromRequest(db,request(session.token)),null);
