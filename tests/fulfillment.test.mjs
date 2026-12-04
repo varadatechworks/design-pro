@@ -76,3 +76,18 @@ test('shipment coverage distinguishes partial dispatch from fully delivered allo
  assert.equal(shipmentCoverage({destinations,shipments:[{destination_id:'a',quantity:5,status:'in_transit'}],delivered:true}),false);
  assert.equal(shipmentCoverage({destinations,shipments:[{destination_id:'a',quantity:5,status:'collected'}]}),true);
 });
+
+
+test('fulfilment accepts exact upper-bound destination counts and quantities while rejecting overflow',()=>{
+ const address='42 Main Road, Bengaluru Karnataka 560040';
+ const recipients=Array.from({length:1000},(_,index)=>({recipient:'Recipient '+index,address,quantity:1,phone:''}));
+ const many=normalizeDestinations({quantity:1000,expectedCount:1000,destinations:recipients});
+ assert.equal(many.length,1000);
+ assert.equal(many.reduce((sum,item)=>sum+item.quantity,0),1000);
+ assert.equal(many[0].phone,null);
+ const maximum=normalizeDestinations({quantity:100000,expectedCount:1,destinations:[{recipient:'Maximum Quantity Buyer',address,quantity:100000,phone:null}]});
+ assert.equal(maximum[0].quantity,100000);
+ assert.throws(()=>normalizeDestinations({quantity:1000,expectedCount:1001,destinations:recipients}),/Invalid quote fulfilment quantity/);
+ assert.throws(()=>normalizeDestinations({quantity:100001,expectedCount:1,destinations:[{recipient:'Too Much',address,quantity:100001}]}),/Invalid quote fulfilment quantity/);
+ assert.throws(()=>normalizeDestinations({quantity:1,expectedCount:1,destinations:[{recipient:'R'.repeat(101),address,quantity:1}]}),/Check recipient/);
+});
