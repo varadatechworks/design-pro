@@ -4,6 +4,7 @@ import {mkdtempSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {openDb,migrate,audit,record,json} from '../apps/api/db.mjs';
+import {migrateAdmin} from '../apps/api/admin-management.mjs';
 
 function legacyDatabase(includeDestinationId=false){
  const db=openDb(':memory:');
@@ -64,7 +65,6 @@ test('audit and record helpers safely preserve nullable and falsey values',()=>{
 
 
 test('admin pricing migration preserves legacy components and enables all calculator cost bases',()=>{
- const {migrateAdmin}=require('../apps/api/admin-management.mjs');
  const db=migrate(openDb(':memory:'));
  try{
   migrateAdmin(db);
