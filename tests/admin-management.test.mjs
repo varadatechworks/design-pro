@@ -180,3 +180,37 @@ test('managed media accepts genuine JPEG and WebP signatures and rejects mismatc
   assert.equal((await upload('Oversized asset',oversized)).code,400);
  }finally{await new Promise(resolve=>server.close(resolve));db.close();}
 });
+
+
+test('cost component API validates every scope-specific reference and supports idempotent upsert, edit and archive',async()=>{
+ const {db,server}=setup();await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));const base='http://127.0.0.1:'+server.address().port;
+ try{
+  const login=await request(base,'/api/v1/auth/login',{method:'POST',body:{email:'root@designpro.test',password:'Strong Admin Password 123!'}});
+  assert.equal(login.code,200);const cookie=login.cookie,csrf=login.body.csrf;
+  const post=body=>request(base,'/api/v1/admin/management/cost-components',{method:'POST',cookie,csrf,body});
+  const common={label:'Configured cost',rateMinor:1000,effectiveFrom:new Date().toISOString().slice(0,10)};
+  assert.equal((await post({...common,code:'bad-scope',scope:'unknown',basis:'flat'})).code,400);
+  assert.equal((await post({...common,code:'bad-condition',scope:'shipping',condition:'unknown',basis:'destination'})).code,400);
+  assert.equal((await post({...common,code:'bad-basis',scope:'shipping',basis:'unknown'})).code,400);
+  assert.equal((await post({...common,code:'bad-category',scope:'shipping',categoryId:'missing-category',basis:'destination'})).code,400);
+  assert.equal((await post({...common,code:'missing-material',scope:'material',basis:'sqm'})).code,400);
+  assert.equal((await post({...common,code:'bad-material',scope:'material',materialId:'unobtainium',basis:'sqm'})).code,400);
+  assert.equal((await post({...common,code:'missing-kit',scope:'kit',basis:'piece'})).code,400);
+  assert.equal((await post({...common,code:'bad-kit',scope:'kit',materialId:'unknown-kit-item',basis:'piece'})).code,400);
+  assert.equal((await post({...common,code:'missing-finish',scope:'production',condition:'finish',basis:'meter'})).code,400);
+  assert.equal((await post({...common,code:'bad-finish',scope:'production',condition:'finish',optionId:'unknown-finish',basis:'meter'})).code,400);
+  assert.equal((await post({...common,code:'wrong-option',scope:'production',condition:'rush',optionId:'softtouch',basis:'hour'})).code,400);
+  const kit=await post({...common,code:'kit-bottle-cost',scope:'kit',materialId:'bottle',basis:'piece'});
+  assert.equal(kit.code,201);
+  const finish=await post({...common,code:'softtouch-cost',scope:'production',condition:'finish',optionId:'softtouch',basis:'meter'});
+  assert.equal(finish.code,201);
+  const upsert=await post({...common,code:'kit-bottle-cost',scope:'kit',materialId:'bottle',basis:'piece',rateMinor:1250});
+  assert.equal(upsert.code,201);assert.equal(upsert.body.id,kit.body.id);
+  assert.equal((await request(base,'/api/v1/admin/management/cost-components/missing',{method:'PUT',cookie,csrf,body:{...common,code:'missing-edit',scope:'shipping',basis:'destination'}})).code,404);
+  const edited=await request(base,`/api/v1/admin/management/cost-components/${finish.body.id}`,{method:'PUT',cookie,csrf,body:{...common,code:'softtouch-cost-updated',scope:'production',condition:'finish',optionId:'softtouch',basis:'meter',rateMinor:1500}});
+  assert.equal(edited.code,200);
+  assert.equal((await request(base,'/api/v1/admin/management/cost-components',{method:'DELETE',cookie,csrf})).code,400);
+  assert.equal((await request(base,'/api/v1/admin/management/cost-components/missing',{method:'DELETE',cookie,csrf})).code,404);
+  assert.equal((await request(base,`/api/v1/admin/management/cost-components/${kit.body.id}`,{method:'DELETE',cookie,csrf})).code,200);
+ }finally{await new Promise(resolve=>server.close(resolve));db.close();}
+});
