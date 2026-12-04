@@ -87,3 +87,34 @@ test('pricing rate and cost-component APIs reject impossible calendar effective 
   assert.equal((await call('/api/v1/admin/management/cost-components',{...cost,effectiveFrom:'2026-12-04'})).status,201);
  }finally{await new Promise(resolve=>x.server.close(resolve));x.db.close();}
 });
+
+
+test('catalog, CMS and site configuration routes cover create, conflict, archive and validation branches',async()=>{
+ const x=await setup();
+ try{
+  const admin=await x.login('edge-admin@example.test');
+  const call=(path,method,body)=>x.call(path,{method,session:admin,body});
+  const category={name:'Route Edge Box',kind:'box',materials:['greyboard'],finishes:['matte'],baseMinor:100,setupMinor:200,leadDays:3};
+  assert.equal((await call('/api/v1/admin/management/categories','POST',{...category,id:'route-edge-box'})).status,201);
+  assert.equal((await call('/api/v1/admin/management/categories','POST',{...category,id:'route-edge-box'})).status,409);
+  assert.equal((await call('/api/v1/admin/management/categories/route-edge-box','PUT',{...category,name:'Updated Edge Box'})).status,200);
+  assert.equal((await call('/api/v1/admin/management/categories/route-edge-box','PUT',{...category,kind:'unsupported'})).status,400);
+  assert.equal((await call('/api/v1/admin/management/products','POST',{categoryId:'route-edge-box',name:'Route Product',slug:'route-product',imageUrl:'javascript:alert(1)'})).status,400);
+  assert.equal((await call('/api/v1/admin/management/products','POST',{categoryId:'missing-category',name:'Route Product',slug:'route-product'})).status,400);
+  assert.equal((await call('/api/v1/admin/management/products','POST',{categoryId:'route-edge-box',name:'Route Product',slug:'route-product'})).status,201);
+  assert.equal((await call('/api/v1/admin/management/products','POST',{categoryId:'route-edge-box',name:'Duplicate Product',slug:'route-product'})).status,409);
+  assert.equal((await call('/api/v1/admin/management/categories/route-edge-box','DELETE')).status,409);
+  assert.equal((await call('/api/v1/admin/management/products/route-product','DELETE')).status,200);
+  assert.equal((await call('/api/v1/admin/management/categories/route-edge-box','DELETE')).status,200);
+  assert.equal((await call('/api/v1/admin/management/content','PUT',{content:{contactEmail:'not-an-email'}})).status,400);
+  assert.equal((await call('/api/v1/admin/management/content','PUT',{content:{contactPhone:'123ABC'}})).status,400);
+  assert.equal((await call('/api/v1/admin/management/content','PUT',{content:{heroTitle:'Updated DesignPro',contactEmail:'hello@example.test',contactPhone:'+91 9876543210',ignored:'not persisted'}})).status,200);
+  assert.equal((await call('/api/v1/admin/management/settings','PUT',{settings:[]})).status,400);
+  assert.equal((await call('/api/v1/admin/management/settings','PUT',{settings:{business_name:'DesignPro Test',untrusted:'ignored'}})).status,200);
+  assert.equal((await call('/api/v1/admin/management/pages','POST',{slug:'edge-page',title:'Edge Page',body:'A complete page body for this route test',published:true})).status,201);
+  assert.equal((await call('/api/v1/admin/management/pages/edge-page','PUT',{slug:'edge-page',title:'Updated Edge Page',body:'Updated page body for this route test',published:false})).status,404);
+  const pageId=x.db.prepare("SELECT id FROM cms_pages WHERE slug='edge-page'").get().id;
+  assert.equal((await call('/api/v1/admin/management/pages/'+pageId,'PUT',{slug:'edge-page',title:'Updated Edge Page',body:'Updated page body for this route test',published:false})).status,200);
+  assert.equal((await call('/api/v1/admin/management/pages/'+pageId,'DELETE')).status,200);
+ }finally{await new Promise(resolve=>x.server.close(resolve));x.db.close();}
+});
