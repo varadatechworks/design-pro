@@ -69,3 +69,21 @@ test('profile supports camel-case display names and optional organization values
  });
  assert.equal(profile({id:'u2',email:'b@example.test',display_name:'DB Name',role:'CUSTOMER',email_verified:1,organization_id:'org-1'}).organizationId,'org-1');
 });
+
+
+test('malformed active custom-role grants fail closed instead of restoring default permissions',()=>{
+ const {db,row}=fixture();
+ try{
+  const session=makeSession(db,row);
+  const req=request(session.token);
+  db.prepare('INSERT INTO custom_roles(code,name,permissions,status,created_by,created_at) VALUES(?,?,?,?,?,?)')
+   .run('CUSTOMER','Corrupt custom role','{invalid-json','active',row.id,new Date().toISOString());
+  const actor=sessionFromRequest(db,req);
+  assert.deepEqual(actor.customGrants,{});
+  assert.equal(can(actor,'catalog','view'),false);
+  db.prepare('UPDATE custom_roles SET permissions=? WHERE code=?').run('[]','CUSTOMER');
+  const arrayGrants=sessionFromRequest(db,req);
+  assert.deepEqual(arrayGrants.customGrants,{});
+  assert.equal(can(arrayGrants,'catalog','view'),false);
+ }finally{db.close();}
+});
