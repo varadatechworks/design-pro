@@ -146,12 +146,17 @@ test('static assets, published CMS pages and managed media have safe response he
   assert.equal(page.status,200);const html=await page.text();
   assert.match(html,/&lt;script&gt;alert\(1\)&lt;\/script&gt;/);assert.doesNotMatch(html,/<script>alert/);
   assert.equal((await fetch(base+'/pages/draft-page')).status,404);
+  assert.equal((await fetch(base+'/pages/%E0%A4%A')).status,400,'Malformed encoded page slugs are rejected safely');
+  db.prepare('INSERT INTO cms_pages(id,slug,title,body,published,updated_by,updated_at) VALUES (?,?,?,?,?,?,?)').run('page-escape','escape-check','A & B \'quoted\'','Body & \'quoted\' text',1,'system','2026-12-04T00:00:00.000Z');
+  const escaped=await (await fetch(base+'/pages/escape-check')).text();assert.match(escaped,/A &amp; B &#39;quoted&#39;/);assert.match(escaped,/Body &amp; &#39;quoted&#39; text/);
   const bytes=Buffer.from('designpro-managed-image');
   db.prepare('INSERT INTO media_assets(id,name,url,alt_text,created_by,created_at,data_url,mime_type,size_bytes) VALUES (?,?,?,?,?,?,?,?,?)').run('media-live','Logo','/api/v1/media/media-live','Logo','system','2026-12-04T00:00:00.000Z','data:image/png;base64,'+bytes.toString('base64'),'image/png',bytes.length);
   const media=await fetch(base+'/api/v1/media/media-live');
   assert.equal(media.status,200);assert.equal(media.headers.get('content-type'),'image/png');
   assert.deepEqual(Buffer.from(await media.arrayBuffer()),bytes);
   assert.equal((await fetch(base+'/api/v1/media/missing')).status,404);
+  db.prepare('INSERT INTO media_assets(id,name,url,alt_text,created_by,created_at,data_url,mime_type,size_bytes) VALUES (?,?,?,?,?,?,?,?,?)').run('media-legacy','Legacy URL','https://example.test/logo.png','Legacy','system','2026-12-04T00:00:00.000Z',null,null,0);
+  assert.equal((await fetch(base+'/api/v1/media/media-legacy')).status,404,'External legacy assets are not served through the managed-media endpoint');
  });
 });
 
