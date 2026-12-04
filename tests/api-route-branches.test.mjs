@@ -225,3 +225,19 @@ test('payment initiation validates ownership, verified checkout, amount limits a
   for(const [key,value] of Object.entries(previous)){if(value===undefined)delete process.env[key];else process.env[key]=value;}
  }
 });
+
+
+test('expired firm quotes cannot be accepted or converted into orders',async()=>serve(async(base,db)=>{
+ const buyer=await login(base,'route-buyer@example.test'),admin=await login(base);
+ const q1=(await request(base,'/api/v1/quotes',{method:'POST',cookie:buyer.cookie,csrf:buyer.csrf,body:{categoryId:'rigid-box',quantity:4}})).body;
+ assert.ok(q1.id);
+ assert.equal((await request(base,`/api/v1/quotes/${q1.id}/firm`,{method:'POST',cookie:admin.cookie,csrf:admin.csrf,body:{firmTotalMinor:50000,reviewNotes:'Reviewed materials and production plan'}})).status,200);
+ db.prepare('UPDATE quotes SET expires_at=? WHERE id=?').run('2000-01-01T00:00:00.000Z',q1.id);
+ assert.equal((await request(base,`/api/v1/quotes/${q1.id}/accept`,{method:'POST',cookie:buyer.cookie,csrf:buyer.csrf,body:{}})).status,409);
+ const q2=(await request(base,'/api/v1/quotes',{method:'POST',cookie:buyer.cookie,csrf:buyer.csrf,body:{categoryId:'rigid-box',quantity:4}})).body;
+ assert.ok(q2.id);
+ assert.equal((await request(base,`/api/v1/quotes/${q2.id}/firm`,{method:'POST',cookie:admin.cookie,csrf:admin.csrf,body:{firmTotalMinor:50000,reviewNotes:'Reviewed materials and production plan'}})).status,200);
+ assert.equal((await request(base,`/api/v1/quotes/${q2.id}/accept`,{method:'POST',cookie:buyer.cookie,csrf:buyer.csrf,body:{}})).status,200);
+ db.prepare('UPDATE quotes SET expires_at=? WHERE id=?').run('2000-01-01T00:00:00.000Z',q2.id);
+ assert.equal((await request(base,'/api/v1/orders',{method:'POST',cookie:buyer.cookie,csrf:buyer.csrf,body:{quoteId:q2.id,address:'25 Main Road, Bengaluru Karnataka 560040'}})).status,409);
+}));
