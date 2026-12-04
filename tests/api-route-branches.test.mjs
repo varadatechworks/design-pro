@@ -182,3 +182,46 @@ test('shipment allocation requires explicit destinations for split orders and ex
  const replacement=await create({destinationId:'shipment-d2'});
  assert.equal(replacement.status,201);assert.equal(replacement.body.quantity,10);
 }));
+
+
+test('payment initiation validates ownership, verified checkout, amount limits and gateway balance',async()=>{
+ const keys=['PAYMENTS_ENABLED','RAZORPAY_KEY_ID','RAZORPAY_KEY_SECRET','REQUIRE_VERIFIED_EMAIL_FOR_CHECKOUT'];
+ const previous=Object.fromEntries(keys.map(key=>[key,process.env[key]]));
+ const originalFetch=globalThis.fetch;
+ Object.assign(process.env,{PAYMENTS_ENABLED:'true',RAZORPAY_KEY_ID:'rzp_test_key',RAZORPAY_KEY_SECRET:'test_secret_value_123456',REQUIRE_VERIFIED_EMAIL_FOR_CHECKOUT:'true'});
+ try{
+  await serve(async(base,db)=>{
+   const buyer=await login(base,'route-buyer@example.test'),admin=await login(base);
+   const stamp=new Date().toISOString(),expires=new Date(Date.now()+86400000).toISOString();
+   const quoteId='initiate-q',orderId='initiate-o';
+   db.prepare('INSERT INTO quotes(id,user_id,status,configuration,estimate,expires_at,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)')
+    .run(quoteId,buyer.user.id,'accepted','{"quantity":10,"destinationCount":1}','{}',expires,stamp,stamp);
+   db.prepare('INSERT INTO orders(id,quote_id,user_id,status,total_minor,address,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)')
+    .run(orderId,quoteId,buyer.user.id,'pending_payment',100000,'42 Main Road, Bengaluru Karnataka 560040',stamp,stamp);
+   globalThis.fetch=async(input,init)=>{
+    if(String(input)==='https://api.razorpay.com/v1/orders')return new Response(JSON.stringify({id:'gateway-order-1'}),{status:200,headers:{'Content-Type':'application/json'}});
+    return originalFetch(input,init);
+   };
+   const initiate=(session,body)=>request(base,'/api/v1/payments/initiate',{method:'POST',cookie:session.cookie,csrf:session.csrf,body:{orderId,...body}});
+   assert.equal((await initiate(admin,{})).status,403);
+   assert.equal((await initiate(buyer,{amountMinor:50})).status,400);
+   assert.equal((await initiate(buyer,{amountMinor:100001})).status,400);
+   const created=await initiate(buyer,{amountMinor:60000});
+   assert.equal(created.status,201);assert.equal(created.body.providerOrderId,'gateway-order-1');
+   assert.equal(db.prepare('SELECT status FROM payments WHERE id=?').get(created.body.id).status,'initiated');
+   assert.equal((await initiate(buyer,{amountMinor:50000})).status,409);
+   db.prepare("UPDATE orders SET status='cancelled' WHERE id=?").run(orderId);
+   assert.equal((await initiate(buyer,{})).status,409);
+   const unverified=createUser(db,{email:'unverified-pay@example.test',displayName:'Unverified Pay',password:PASSWORD,verified:false});
+   const unverifiedSession=await login(base,'unverified-pay@example.test');
+   db.prepare('INSERT INTO quotes(id,user_id,status,configuration,estimate,expires_at,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)')
+    .run('unverified-pay-q',unverified.id,'accepted','{"quantity":1,"destinationCount":1}','{}',expires,stamp,stamp);
+   db.prepare('INSERT INTO orders(id,quote_id,user_id,status,total_minor,address,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)')
+    .run('unverified-pay-o','unverified-pay-q',unverified.id,'pending_payment',10000,'42 Main Road, Bengaluru Karnataka 560040',stamp,stamp);
+   assert.equal((await initiate(unverifiedSession,{})).status,403);
+  });
+ }finally{
+  globalThis.fetch=originalFetch;
+  for(const [key,value] of Object.entries(previous)){if(value===undefined)delete process.env[key];else process.env[key]=value;}
+ }
+});
