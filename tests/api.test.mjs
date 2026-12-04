@@ -14,6 +14,10 @@ test('full quote -> firm -> acceptance -> order workflow and access controls',as
  const firm=await request(base,`/quotes/${id}/firm`,{method:'POST',cookie:admin.cookie,csrf:admin.csrf,body:{firmTotalMinor:100000,reviewNotes:'Approved material, shape, tolerances and shipping costs'}});assert.equal(firm.code,200);
  assert.equal((await request(base,`/quotes/${id}/accept`,{method:'POST',cookie:buyer.cookie,csrf:buyer.csrf,body:{}})).code,200);
  const order=await request(base,'/orders',{method:'POST',cookie:buyer.cookie,csrf:buyer.csrf,body:{quoteId:id,address:'42 Main Street, Bengaluru Karnataka, India 560001'}});assert.equal(order.code,201);
+ assert.equal((await request(base,'/quotes',{cookie:admin.cookie})).body.quotes.length,1,'Staff can review all quotes');
+ assert.equal((await request(base,'/orders',{cookie:admin.cookie})).body.orders.length,1,'Staff can review all orders');
+ assert.equal((await request(base,`/orders/${order.body.id}`,{cookie:admin.cookie})).code,200,'Authorized staff can inspect customer order details');
+ assert.equal((await request(base,`/orders/${order.body.id}/timeline`,{cookie:admin.cookie})).code,200,'Authorized staff can inspect order timeline');
  const attempt=await request(base,`/orders/${order.body.id}/transition`,{method:'POST',cookie:admin.cookie,csrf:admin.csrf,body:{to:'pending_proof'}});assert.equal(attempt.code,409);
  assert.equal((await request(base,'/admin/dashboard',{cookie:buyer.cookie})).code,403);
  assert.equal((await request(base,'/admin/dashboard',{cookie:admin.cookie})).code,200);
