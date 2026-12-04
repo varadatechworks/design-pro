@@ -47,7 +47,7 @@ test('user creation falls back to least-privileged customer role for malformed r
 
 
 test('password hashing rejects invalid types and boundary lengths before scrypt work',()=>{
- for(const password of [null,undefined,42,{},'short-pass!!','x'.repeat(201)]){
+ for(const password of [null,undefined,42,{},'short-pass!','x'.repeat(201)]){
   assert.throws(()=>hashPassword(password),/Password must contain 12–200 characters/);
  }
  const minimum='123456789012',maximum='x'.repeat(200);

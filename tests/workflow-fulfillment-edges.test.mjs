@@ -54,7 +54,7 @@ test('destination validation covers scalar types, short fields and contact bound
   {quantity:1,expectedCount:1,destinations:[null]},
   {quantity:1,expectedCount:1,destinations:['not-an-object']},
   {quantity:1,expectedCount:1,destinations:[{recipient:'A',address,quantity:1}]},
-  {quantity:1,expectedCount:1,destinations:[{recipient:'Buyer',address:'short address',quantity:1}]},
+  {quantity:1,expectedCount:1,destinations:[{recipient:'Buyer',address:'short',quantity:1}]},
   {quantity:1,expectedCount:1,destinations:[{recipient:'Buyer',address:'x'.repeat(801),quantity:1}]},
   {quantity:1,expectedCount:1,destinations:[{recipient:'Buyer',address,quantity:1,phone:'1234567'}]},
   {quantity:1,expectedCount:1,destinations:[{recipient:'Buyer',address,quantity:1,phone:'1'.repeat(19)}]}
