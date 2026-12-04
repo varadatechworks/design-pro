@@ -154,3 +154,25 @@ test('static assets, published CMS pages and managed media have safe response he
   assert.equal((await fetch(base+'/api/v1/media/missing')).status,404);
  });
 });
+
+
+test('AI endpoint rejects malformed JSON, non-object payloads and invalid brief lengths with HTTP 400',async()=>{
+ await withEnv({AI_PROVIDER:null,OLLAMA_BASE_URL:null,OLLAMA_MODEL:null},()=>withServer(async base=>{
+  const endpoint=base+'/api/v1/ai/design-concepts';
+  const send=(body)=>fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},body});
+  const malformed=await send('{"brief":');
+  assert.equal(malformed.status,400);
+  assert.match((await malformed.json()).error,/Invalid JSON/);
+  const array=await send('[]');
+  assert.equal(array.status,400);
+  assert.match((await array.json()).error,/JSON object/);
+  const tooShort=await send(JSON.stringify({brief:'Too short',categoryId:'rigid-box'}));
+  assert.equal(tooShort.status,400);
+  assert.match((await tooShort.json()).error,/20 to 1,500 characters/);
+  const tooLong=await send(JSON.stringify({brief:'x'.repeat(1501),categoryId:'rigid-box'}));
+  assert.equal(tooLong.status,400);
+  assert.match((await tooLong.json()).error,/20 to 1,500 characters/);
+  const health=await fetch(base+'/api/v1/health');
+  assert.equal(health.status,200);
+ }));
+});
