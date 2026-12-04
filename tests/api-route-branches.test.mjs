@@ -157,3 +157,28 @@ test('database faults return a generic 500 response with a traceable request ID'
  assert.match(response.body.requestId,/^req_/);
  assert.equal(JSON.stringify(response.body).includes('no such table'),false);
 }));
+
+
+test('shipment allocation requires explicit destinations for split orders and excludes cancelled allocations',async()=>serve(async(base,db)=>{
+ const admin=await login(base),stamp=new Date().toISOString(),expires=new Date(Date.now()+86400000).toISOString();
+ db.prepare('INSERT INTO quotes(id,user_id,status,configuration,estimate,expires_at,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)')
+  .run('shipment-q',admin.user.id,'accepted',JSON.stringify({quantity:10,destinationCount:2}),JSON.stringify({totalMinor:100000}),expires,stamp,stamp);
+ db.prepare('INSERT INTO orders(id,quote_id,user_id,status,total_minor,address,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)')
+  .run('shipment-o','shipment-q',admin.user.id,'ready_to_ship',100000,'Multiple delivery locations',stamp,stamp);
+ const addDestination=db.prepare('INSERT INTO order_destinations(id,order_id,recipient,address,phone,quantity,created_at) VALUES(?,?,?,?,?,?,?)');
+ addDestination.run('shipment-d1','shipment-o','Buyer One','42 Main Road, Bengaluru Karnataka 560040',null,10,stamp);
+ addDestination.run('shipment-d2','shipment-o','Buyer Two','18 Lake Road, Mysuru Karnataka 570001',null,10,stamp);
+ const create=(body)=>request(base,'/api/v1/shipments',{method:'POST',cookie:admin.cookie,csrf:admin.csrf,body:{orderId:'shipment-o',carrier:'Test Courier',trackingNumber:'DP-TEST-01',...body}});
+ assert.equal((await create({})).status,400,'Split delivery requires an explicit destination');
+ assert.equal((await create({destinationId:'missing-destination'})).status,400);
+ const first=await create({destinationId:'shipment-d1',quantity:6});
+ assert.equal(first.status,201);assert.equal(first.body.quantity,6);
+ assert.equal((await create({destinationId:'shipment-d1',quantity:5})).status,409);
+ const remainder=await create({destinationId:'shipment-d1',quantity:4});
+ assert.equal(remainder.status,201);assert.equal(remainder.body.quantity,4);
+ const cancelled=await create({destinationId:'shipment-d2',quantity:4});
+ assert.equal(cancelled.status,201);
+ assert.equal((await request(base,'/api/v1/shipments/'+cancelled.body.id+'/events',{method:'POST',cookie:admin.cookie,csrf:admin.csrf,body:{status:'cancelled',notes:'Allocation cancelled before dispatch'}})).status,200);
+ const replacement=await create({destinationId:'shipment-d2'});
+ assert.equal(replacement.status,201);assert.equal(replacement.body.quantity,10);
+}));
