@@ -9,6 +9,9 @@ async function setup(){
  const db=migrate(openDb(':memory:'));
  createUser(db,{email:'edge-admin@example.test',displayName:'Edge Admin',password:PASSWORD,role:'SUPER_ADMIN',verified:true});
  const staff=createUser(db,{email:'edge-staff@example.test',displayName:'Catalog Staff',password:PASSWORD,role:'CATALOG_STAFF',verified:true});
+ const customer=createUser(db,{email:'edge-customer@example.test',displayName:'Catalog Customer',password:PASSWORD,role:'CUSTOMER',verified:true});
+ db.prepare('INSERT INTO custom_roles(code,name,permissions,status,created_by,created_at) VALUES(?,?,?,?,?,?)')
+  .run('CUSTOMER','Customer test grants',JSON.stringify({catalog:['view']}),'active',customer.id,new Date().toISOString());
  db.prepare('INSERT INTO custom_roles(code,name,permissions,status,created_by,created_at) VALUES(?,?,?,?,?,?)')
   .run('CATALOG_STAFF','Catalog staff',JSON.stringify({catalog:['view']}),'active',staff.id,new Date().toISOString());
  const server=createServer(db);await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
@@ -27,10 +30,11 @@ async function setup(){
 test('public catalogue and CMS endpoints remain separate from staff management permissions',async()=>{
  const x=await setup();
  try{
-  const admin=await x.login('edge-admin@example.test'),staff=await x.login('edge-staff@example.test');
+  const admin=await x.login('edge-admin@example.test'),staff=await x.login('edge-staff@example.test'),customer=await x.login('edge-customer@example.test');
   assert.equal((await x.call('/api/v1/site-content')).status,200);
   assert.equal((await x.call('/api/v1/catalog/products')).status,200);
   assert.equal((await x.call('/api/v1/admin/management/categories',{session:staff})).status,200);
+  assert.equal((await x.call('/api/v1/admin/management/categories',{session:customer})).status,403,'Customer role remains blocked even if a malformed grant is present');
   assert.equal((await x.call('/api/v1/admin/management/categories',{method:'POST',session:staff,body:{id:'blocked',name:'Blocked',kind:'box',materials:['greyboard'],finishes:['matte'],baseMinor:1,setupMinor:1,leadDays:1}})).status,403);
   assert.equal((await x.call('/api/v1/admin/management/pages',{session:staff})).status,403);
   assert.equal((await x.call('/api/v1/admin/management/not-a-resource',{session:admin})).status,404);

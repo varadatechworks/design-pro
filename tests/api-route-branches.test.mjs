@@ -81,3 +81,18 @@ test('custom role validation and role assignment fail closed on privileged paths
  assert.equal(audit.status,200);
  assert.ok(audit.body.events.length>0);
 }));
+
+
+test('health route reports feature switches accurately without leaking configuration',async()=>serve(async base=>{
+ const keys=['PAYMENTS_ENABLED','UAT_DEMO_ENABLED','AI_PROVIDER'],previous=Object.fromEntries(keys.map(key=>[key,process.env[key]]));
+ try{
+  process.env.PAYMENTS_ENABLED='true';process.env.UAT_DEMO_ENABLED='true';process.env.AI_PROVIDER='ollama';
+  const enabled=await request(base,'/api/v1/health');
+  assert.equal(enabled.status,200);
+  assert.deepEqual({payments:enabled.body.paymentsEnabled,uat:enabled.body.uatDemoEnabled,ai:enabled.body.aiProvider},{payments:true,uat:true,ai:'ollama'});
+  process.env.PAYMENTS_ENABLED='false';process.env.UAT_DEMO_ENABLED='false';process.env.AI_PROVIDER='remote';
+  const disabled=await request(base,'/api/v1/health');
+  assert.deepEqual({payments:disabled.body.paymentsEnabled,uat:disabled.body.uatDemoEnabled,ai:disabled.body.aiProvider},{payments:false,uat:false,ai:'disabled'});
+  assert.equal(JSON.stringify(disabled.body).includes('RAZORPAY_KEY_SECRET'),false);
+ }finally{for(const [key,value] of Object.entries(previous)){if(value===undefined)delete process.env[key];else process.env[key]=value;}}
+}));
