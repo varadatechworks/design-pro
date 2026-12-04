@@ -152,3 +152,41 @@ test('multiple recipients, quantity allocation, customer support and access isol
  assert.equal((await req(base,`/tickets/${ticket.id}/reply`,{method:'POST',session:buyer,body:{message:'Reopen please'}})).status,409);
  assert.equal((await req(base,`/tickets/${ticket.id}`,{session:buyer})).json.messages.length,2);
 }));
+
+
+test('production route rejects invalid job transitions and QC evidence before accepting a valid workflow',async()=>{
+ const previous=process.env.UAT_DEMO_ENABLED;process.env.UAT_DEMO_ENABLED='true';
+ try{await serve(async(base)=>{
+  const buyer=await actor(base,'buyer@designpro.test'),owner=await actor(base,'owner@designpro.test');
+  const quote=await checked(base,'/quotes',buyer,201,{categoryId:'rigid-box',quantity:8});
+  await checked(base,`/quotes/${quote.id}/firm`,owner,200,{firmTotalMinor:180000,reviewNotes:'Reviewed material dimensions and production costing'});
+  await checked(base,`/quotes/${quote.id}/accept`,buyer,200,{});
+  const order=await checked(base,'/orders',buyer,201,{quoteId:quote.id,address:'18 Industrial Layout, Bengaluru Karnataka 560058'});
+  await checked(base,'/admin/uat/capture-payment',owner,201,{orderId:order.id,amountMinor:90000});
+  await checked(base,`/orders/${order.id}/transition`,owner,200,{to:'pending_proof',reason:'Advance verified for proof stage'});
+  const proof=await checked(base,'/proofs',owner,201,{orderId:order.id,notes:'Artwork proof for route validation and approval'});
+  await checked(base,`/proofs/${proof.id}/approve`,buyer,200,{});
+  await checked(base,`/orders/${order.id}/transition`,owner,200,{to:'production_ready',reason:'Customer proof approved'});
+  const job=await checked(base,'/admin/work-orders',owner,201,{orderId:order.id,machine:'Offset press'});
+  const stage=(to,reason='Verified production milestone')=>req(base,`/admin/work-orders/${job.id}/stage`,{method:'POST',session:owner,body:{to,reason}});
+  assert.equal((await stage('completed')).status,409);
+  assert.equal((await stage('blocked','short')).status,400);
+  assert.equal((await stage('blocked','Material stock awaiting supplier confirmation')).status,200);
+  assert.equal((await stage('completed')).status,409);
+  assert.equal((await stage('scheduled','Machine slot reserved')).status,200);
+  assert.equal((await stage('blocked','Material quality check required')).status,200);
+  assert.equal((await stage('in_progress','Replacement material verified and released')).status,200);
+  assert.equal((await stage('scheduled','Cannot move backwards')).status,409);
+  assert.equal((await stage('completed','Production quantity and finishing completed')).status,200);
+  await checked(base,`/orders/${order.id}/transition`,owner,200,{to:'in_production',reason:'Production job completed'});
+  await checked(base,`/orders/${order.id}/transition`,owner,200,{to:'quality_check',reason:'Ready for quality inspection'});
+  assert.equal((await req(base,'/admin/quality-inspections',{method:'POST',session:owner,body:{orderId:order.id,result:'unknown',sampleQty:2,notes:'Invalid result value'}})).status,400);
+  assert.equal((await req(base,'/admin/quality-inspections',{method:'POST',session:owner,body:{orderId:order.id,result:'passed',sampleQty:0,notes:'Sample quantity is invalid'}})).status,400);
+  assert.equal((await req(base,'/admin/quality-inspections',{method:'POST',session:owner,body:{orderId:order.id,result:'passed',sampleQty:9,notes:'Sample exceeds ordered production quantity'}})).status,400);
+  assert.equal((await req(base,'/admin/quality-inspections',{method:'POST',session:owner,body:{orderId:order.id,result:'passed',sampleQty:2,notes:'short'}})).status,400);
+  const qc=await checked(base,'/admin/quality-inspections',owner,201,{orderId:order.id,result:'passed',sampleQty:4,notes:'Print registration, board thickness, finish and assembly all passed'});
+  assert.equal(qc.result,'passed');
+  assert.equal((await req(base,'/admin/quality-inspections',{session:owner})).status,200);
+  assert.equal((await req(base,'/admin/work-orders',{session:owner})).status,200);
+ });}finally{if(previous===undefined)delete process.env.UAT_DEMO_ENABLED;else process.env.UAT_DEMO_ENABLED=previous;}
+});
