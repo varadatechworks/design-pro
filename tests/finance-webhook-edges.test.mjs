@@ -43,3 +43,17 @@ test('refund webhook failure, unknown events and mismatched entities are handled
  assert.equal((await send(url,'refund.failed',valid,'edge-repeat-after-failure')).status,200);
  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM audit_events WHERE event_type='refund.failed.webhook'").get().n,1);
 }));
+
+
+test('refund processed webhook settles a submitted refund once and ignores empty or late entities',async()=>withWebhook(async(url,db)=>{
+ const valid={id:'provider-refund',payment_id:'provider-payment',amount:22500,currency:'INR',status:'processed'};
+ assert.equal((await send(url,'refund.processed',null,'edge-processed-empty')).status,200);
+ assert.equal(db.prepare('SELECT status FROM refunds WHERE id=?').get('refund-edge').status,'submitted');
+ assert.equal((await send(url,'refund.processed',valid,'edge-processed-valid')).status,200);
+ assert.equal(db.prepare('SELECT status FROM refunds WHERE id=?').get('refund-edge').status,'succeeded');
+ assert.equal(db.prepare("SELECT COUNT(*) AS n FROM audit_events WHERE event_type='refund.succeeded.webhook'").get().n,1);
+ assert.equal((await send(url,'refund.processed',valid,'edge-processed-valid')).status,200);
+ assert.equal((await send(url,'refund.failed',{...valid,status:'failed'},'edge-failed-after-settlement')).status,200);
+ assert.equal(db.prepare('SELECT status FROM refunds WHERE id=?').get('refund-edge').status,'succeeded');
+ assert.equal(db.prepare("SELECT COUNT(*) AS n FROM audit_events WHERE event_type='refund.succeeded.webhook'").get().n,1);
+}));
