@@ -134,3 +134,26 @@ test('order cancellation is blocked until captured payment obligations are fully
  assert.equal((await cancel('cancel-o1')).status,200);
  assert.equal((await cancel('cancel-o2')).status,200);
 }));
+
+
+test('administrative dashboard and user directory enforce staff access and return stable collections',async()=>serve(async base=>{
+ const admin=await login(base),buyer=await login(base,'route-buyer@example.test');
+ assert.equal((await request(base,'/api/v1/admin/dashboard',{cookie:buyer.cookie})).status,403);
+ const dashboard=await request(base,'/api/v1/admin/dashboard',{cookie:admin.cookie});
+ assert.equal(dashboard.status,200);
+ assert.ok(dashboard.body.metrics);
+ assert.equal((await request(base,'/api/v1/admin/users',{cookie:buyer.cookie})).status,403);
+ const users=await request(base,'/api/v1/admin/users',{cookie:admin.cookie});
+ assert.equal(users.status,200);
+ assert.ok(users.body.users.some(user=>user.email==='route-buyer@example.test'));
+}));
+
+test('database faults return a generic 500 response with a traceable request ID',async()=>serve(async(base,db)=>{
+ const admin=await login(base);
+ db.exec('DROP TABLE settings');
+ const response=await request(base,'/api/v1/admin/management/settings',{cookie:admin.cookie});
+ assert.equal(response.status,500);
+ assert.equal(response.body.error,'Something went wrong while processing your request. Please try again or contact support.');
+ assert.match(response.body.requestId,/^req_/);
+ assert.equal(JSON.stringify(response.body).includes('no such table'),false);
+}));
