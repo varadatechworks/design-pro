@@ -22,7 +22,7 @@ export function migrateAdmin(db){
  CREATE TABLE IF NOT EXISTS catalog_categories(id TEXT PRIMARY KEY,name TEXT NOT NULL,tag TEXT NOT NULL DEFAULT '',icon TEXT NOT NULL DEFAULT 'box',base_minor INTEGER NOT NULL DEFAULT 0,setup_minor INTEGER NOT NULL DEFAULT 0,lead_days INTEGER NOT NULL DEFAULT 0,materials TEXT NOT NULL,finishes TEXT NOT NULL,kind TEXT NOT NULL,active INTEGER NOT NULL DEFAULT 1,sort_order INTEGER NOT NULL DEFAULT 0,updated_at TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS catalog_products(id TEXT PRIMARY KEY,category_id TEXT NOT NULL REFERENCES catalog_categories(id),name TEXT NOT NULL,slug TEXT NOT NULL UNIQUE,description TEXT NOT NULL DEFAULT '',sku TEXT NOT NULL DEFAULT '',image_url TEXT NOT NULL DEFAULT '',specifications TEXT NOT NULL DEFAULT '{}',active INTEGER NOT NULL DEFAULT 1,sort_order INTEGER NOT NULL DEFAULT 0,created_at TEXT NOT NULL,updated_at TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS pricing_rate_cards(id TEXT PRIMARY KEY,category_id TEXT NOT NULL REFERENCES catalog_categories(id),base_unit_minor INTEGER NOT NULL,setup_minor INTEGER NOT NULL,margin_bps INTEGER NOT NULL DEFAULT 2500,gst_bps INTEGER NOT NULL DEFAULT 1800,discount_bps INTEGER NOT NULL DEFAULT 0,discount_min_qty INTEGER NOT NULL DEFAULT 1,effective_from TEXT NOT NULL,active INTEGER NOT NULL DEFAULT 1,updated_by TEXT NOT NULL,updated_at TEXT NOT NULL,UNIQUE(category_id,effective_from));
- CREATE TABLE IF NOT EXISTS pricing_cost_components(id TEXT PRIMARY KEY,code TEXT NOT NULL,label TEXT NOT NULL,scope TEXT NOT NULL CHECK(scope IN ('material','kit','production','packing','overhead','shipping')),category_id TEXT REFERENCES catalog_categories(id),material_id TEXT,option_id TEXT,condition TEXT NOT NULL DEFAULT 'always' CHECK(condition IN ('always','finish','printing','rush')),basis TEXT NOT NULL CHECK(basis IN ('sqm','piece','1000_impressions','meter','hour','flat')),rate_minor INTEGER NOT NULL CHECK(rate_minor>=0),factor_milli INTEGER NOT NULL DEFAULT 1000 CHECK(factor_milli>=0 AND factor_milli<=1000000),waste_bps INTEGER NOT NULL DEFAULT 0 CHECK(waste_bps>=0 AND waste_bps<=5000),effective_from TEXT NOT NULL,active INTEGER NOT NULL DEFAULT 1,updated_by TEXT NOT NULL,updated_at TEXT NOT NULL);
+ CREATE TABLE IF NOT EXISTS pricing_cost_components(id TEXT PRIMARY KEY,code TEXT NOT NULL,label TEXT NOT NULL,scope TEXT NOT NULL CHECK(scope IN ('material','kit','production','packing','overhead','shipping')),category_id TEXT REFERENCES catalog_categories(id),material_id TEXT,option_id TEXT,condition TEXT NOT NULL DEFAULT 'always' CHECK(condition IN ('always','finish','printing','rush')),basis TEXT NOT NULL CHECK(basis IN ('sqm','piece','1000_impressions','meter','hour','kg','carton','destination','flat')),rate_minor INTEGER NOT NULL CHECK(rate_minor>=0),factor_milli INTEGER NOT NULL DEFAULT 1000 CHECK(factor_milli>=0 AND factor_milli<=1000000),waste_bps INTEGER NOT NULL DEFAULT 0 CHECK(waste_bps>=0 AND waste_bps<=5000),effective_from TEXT NOT NULL,active INTEGER NOT NULL DEFAULT 1,updated_by TEXT NOT NULL,updated_at TEXT NOT NULL);
  CREATE INDEX IF NOT EXISTS idx_pricing_components_active ON pricing_cost_components(active,effective_from,scope,category_id,material_id);
  CREATE UNIQUE INDEX IF NOT EXISTS idx_pricing_component_version ON pricing_cost_components(code,scope,IFNULL(category_id,''),IFNULL(material_id,''),IFNULL(option_id,''),condition,effective_from);
  CREATE TABLE IF NOT EXISTS cms_pages(id TEXT PRIMARY KEY,slug TEXT NOT NULL UNIQUE,title TEXT NOT NULL,body TEXT NOT NULL,meta_title TEXT NOT NULL DEFAULT '',meta_description TEXT NOT NULL DEFAULT '',published INTEGER NOT NULL DEFAULT 0,updated_by TEXT NOT NULL,updated_at TEXT NOT NULL);
@@ -31,6 +31,29 @@ export function migrateAdmin(db){
  CREATE INDEX IF NOT EXISTS idx_products_category ON catalog_products(category_id,active,sort_order);
  CREATE INDEX IF NOT EXISTS idx_pages_published ON cms_pages(published,slug);
  `);
+ // Expand legacy basis constraints to match the production cost calculator's supported units.
+ const componentSchema=db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='pricing_cost_components'").get()?.sql||'';
+ if(!componentSchema.includes("'destination'")){
+  db.exec(`DROP INDEX IF EXISTS idx_pricing_components_active;
+   DROP INDEX IF EXISTS idx_pricing_component_version;
+   ALTER TABLE pricing_cost_components RENAME TO pricing_cost_components_legacy;
+   CREATE TABLE pricing_cost_components(
+    id TEXT PRIMARY KEY,code TEXT NOT NULL,label TEXT NOT NULL,
+    scope TEXT NOT NULL CHECK(scope IN ('material','kit','production','packing','overhead','shipping')),
+    category_id TEXT REFERENCES catalog_categories(id),material_id TEXT,option_id TEXT,
+    condition TEXT NOT NULL DEFAULT 'always' CHECK(condition IN ('always','finish','printing','rush')),
+    basis TEXT NOT NULL CHECK(basis IN ('sqm','piece','1000_impressions','meter','hour','kg','carton','destination','flat')),
+    rate_minor INTEGER NOT NULL CHECK(rate_minor>=0),factor_milli INTEGER NOT NULL DEFAULT 1000 CHECK(factor_milli>=0 AND factor_milli<=1000000),
+    waste_bps INTEGER NOT NULL DEFAULT 0 CHECK(waste_bps>=0 AND waste_bps<=5000),effective_from TEXT NOT NULL,
+    active INTEGER NOT NULL DEFAULT 1,updated_by TEXT NOT NULL,updated_at TEXT NOT NULL
+   );
+   INSERT INTO pricing_cost_components(id,code,label,scope,category_id,material_id,option_id,condition,basis,rate_minor,factor_milli,waste_bps,effective_from,active,updated_by,updated_at)
+    SELECT id,code,label,scope,category_id,material_id,option_id,condition,basis,rate_minor,factor_milli,waste_bps,effective_from,active,updated_by,updated_at FROM pricing_cost_components_legacy;
+   DROP TABLE pricing_cost_components_legacy;
+   CREATE INDEX idx_pricing_components_active ON pricing_cost_components(active,effective_from,scope,category_id,material_id);
+   CREATE UNIQUE INDEX idx_pricing_component_version ON pricing_cost_components(code,scope,IFNULL(category_id,''),IFNULL(material_id,''),IFNULL(option_id,''),condition,effective_from);
+  `);
+ }
  // Additive compatibility for databases created by an earlier admin-console preview.
  const mediaCols=db.prepare('PRAGMA table_info(media_assets)').all().map(c=>c.name);
  if(!mediaCols.includes('data_url'))db.exec('ALTER TABLE media_assets ADD COLUMN data_url TEXT');
