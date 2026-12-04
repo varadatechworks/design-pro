@@ -93,3 +93,30 @@ test('admin pricing migration preserves legacy components and enables all calcul
   assert.equal(db.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE type='index' AND name='idx_pricing_component_version'").get().n,1);
  }finally{db.close();}
 });
+
+
+test('admin migration upgrades legacy media columns and category-only rate uniqueness without losing rates',()=>{
+ const db=migrate(openDb(':memory:'));
+ try{
+  migrateAdmin(db);
+  db.exec('DROP TABLE media_assets');
+  db.exec(`CREATE TABLE media_assets(id TEXT PRIMARY KEY,name TEXT NOT NULL,url TEXT NOT NULL,alt_text TEXT NOT NULL DEFAULT '',created_by TEXT NOT NULL,created_at TEXT NOT NULL)`);
+  db.exec('DROP TABLE pricing_rate_cards');
+  db.exec(`CREATE TABLE pricing_rate_cards(
+   id TEXT PRIMARY KEY,category_id TEXT NOT NULL UNIQUE,base_unit_minor INTEGER NOT NULL,
+   setup_minor INTEGER NOT NULL,margin_bps INTEGER NOT NULL DEFAULT 2500,gst_bps INTEGER NOT NULL DEFAULT 1800,
+   effective_from TEXT NOT NULL,active INTEGER NOT NULL DEFAULT 1,updated_by TEXT NOT NULL,updated_at TEXT NOT NULL
+  )`);
+  db.prepare('INSERT INTO pricing_rate_cards(id,category_id,base_unit_minor,setup_minor,margin_bps,gst_bps,effective_from,active,updated_by,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)')
+   .run('legacy-rate','rigid-box',12500,2500,3000,1200,'2025-01-01',1,'legacy-admin','2025-01-01T00:00:00.000Z');
+  migrateAdmin(db);
+  const mediaColumns=db.prepare('PRAGMA table_info(media_assets)').all().map(row=>row.name);
+  assert.ok(mediaColumns.includes('data_url'));assert.ok(mediaColumns.includes('mime_type'));assert.ok(mediaColumns.includes('size_bytes'));
+  const rateColumns=db.prepare('PRAGMA table_info(pricing_rate_cards)').all().map(row=>row.name);
+  assert.ok(rateColumns.includes('discount_bps'));assert.ok(rateColumns.includes('discount_min_qty'));
+  const legacy=db.prepare('SELECT * FROM pricing_rate_cards WHERE id=?').get('legacy-rate');
+  assert.equal(legacy.base_unit_minor,12500);assert.equal(legacy.discount_bps,0);assert.equal(legacy.discount_min_qty,1);
+  const indexes=db.prepare("PRAGMA index_list('pricing_rate_cards')").all();
+  assert.ok(indexes.some(index=>index.unique&&db.prepare('PRAGMA index_info('+JSON.stringify(index.name)+')').all().map(row=>row.name).join(',')==='category_id,effective_from'));
+ }finally{db.close();}
+});
