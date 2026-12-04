@@ -21,7 +21,9 @@ export function sessionFromRequest(db,req){const cookie=String(req.headers.cooki
  const token=cookie.slice('dp_session='.length);if(token.length>200)return null;
  const u=db.prepare('SELECT users.*,sessions.csrf_hash,sessions.expires_at FROM sessions JOIN users ON users.id=sessions.user_id WHERE sessions.token_hash=?').get(hash(token));
  if(!u||u.expires_at<now()||u.status!=='active')return null;
- const custom=db.prepare('SELECT permissions FROM custom_roles WHERE code=? AND status=?').get(u.role,'active');return {...u,customGrants:custom?JSON.parse(custom.permissions):null,verified:true};
+ const custom=db.prepare('SELECT permissions FROM custom_roles WHERE code=? AND status=?').get(u.role,'active');let customGrants=null;
+ if(custom){try{const parsed=JSON.parse(custom.permissions);customGrants=parsed&&typeof parsed==='object'&&!Array.isArray(parsed)?parsed:{};}catch{customGrants={};}}
+ return {...u,customGrants,verified:true};
 }
 export function requireActor(db,req,resource,action,{csrf=true}={}){
  const actor=sessionFromRequest(db,req);if(!actor)throw Object.assign(new Error('Sign in required'),{status:401});
