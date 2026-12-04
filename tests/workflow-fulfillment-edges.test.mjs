@@ -43,3 +43,25 @@ test('shipment coverage safely handles absent plans and delivery-state filtering
  shipments[0].status='delivered';
  assert.equal(shipmentCoverage({destinations:[{id:'d1',quantity:2}],shipments,delivered:true}),true);
 });
+
+
+test('destination validation covers scalar types, short fields and contact boundaries',()=>{
+ const address='42 Main Road, Bengaluru Karnataka 560040';
+ for(const input of [
+  {quantity:1.5,expectedCount:1,address},
+  {quantity:1,expectedCount:1.5,address},
+  {quantity:1,expectedCount:'1',address},
+  {quantity:1,expectedCount:1,destinations:[null]},
+  {quantity:1,expectedCount:1,destinations:['not-an-object']},
+  {quantity:1,expectedCount:1,destinations:[{recipient:'A',address,quantity:1}]},
+  {quantity:1,expectedCount:1,destinations:[{recipient:'Buyer',address:'short address',quantity:1}]},
+  {quantity:1,expectedCount:1,destinations:[{recipient:'Buyer',address:'x'.repeat(801),quantity:1}]},
+  {quantity:1,expectedCount:1,destinations:[{recipient:'Buyer',address,quantity:1,phone:'1234567'}]},
+  {quantity:1,expectedCount:1,destinations:[{recipient:'Buyer',address,quantity:1,phone:'1'.repeat(19)}]}
+ ])assert.throws(()=>normalizeDestinations(input));
+ const noPhone=normalizeDestinations({quantity:1,expectedCount:1,destinations:[{recipient:'Buyer One',address,quantity:1}]});
+ assert.equal(noPhone[0].phone,null);
+ const minPhone=normalizeDestinations({quantity:1,expectedCount:1,destinations:[{recipient:'Buyer One',address,quantity:1,phone:'12345678'}]});
+ assert.equal(minPhone[0].phone,'12345678');
+ assert.equal(shipmentCoverage({destinations:undefined,shipments:[]}),false);
+});

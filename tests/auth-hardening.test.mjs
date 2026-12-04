@@ -44,3 +44,15 @@ test('user creation falls back to least-privileged customer role for malformed r
   assert.equal(privileged.role,'PRODUCTION_MANAGER');
  }finally{db.close();}
 });
+
+
+test('password hashing rejects invalid types and boundary lengths before scrypt work',()=>{
+ for(const password of [null,undefined,42,{},'short-pass!!','x'.repeat(201)]){
+  assert.throws(()=>hashPassword(password),/Password must contain 12–200 characters/);
+ }
+ const minimum='123456789012',maximum='x'.repeat(200);
+ assert.match(hashPassword(minimum),/^scrypt:[a-f0-9]{32}:[a-f0-9]{128}$/);
+ assert.match(hashPassword(maximum),/^scrypt:[a-f0-9]{32}:[a-f0-9]{128}$/);
+ assert.equal(verifyPassword(null,hashPassword(minimum)),false);
+ assert.equal(verifyPassword(42,hashPassword(minimum)),false);
+});
