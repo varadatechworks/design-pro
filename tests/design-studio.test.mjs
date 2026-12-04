@@ -137,3 +137,60 @@ test('design studio normalizes independent text layers and multilingual font cho
  assert.throws(()=>estimate({categoryId:'rigid-box',quantity:12,designStudio:{...baseDesign,textLayers:{front:Array.from({length:9},(_,i)=>({id:'layer-'+i,text:'x'}))}}}));
  assert.throws(()=>estimate({categoryId:'rigid-box',quantity:12,designStudio:{...baseDesign,textLayers:{front:[{id:'bad id',text:'x'}]}}}));
 });
+
+
+test('design studio applies complete defaults and converts legacy face text into editable layers',()=>{
+ const minimal=estimate({categoryId:'rigid-box',quantity:1,designStudio:{}}).config.designStudio;
+ assert.equal(minimal.shape,'rectangular');
+ assert.equal(minimal.faceColors.front,'#373327');
+ assert.equal(minimal.faceTexts.front,'');
+ assert.equal(minimal.fontSize,16);
+ assert.equal(minimal.textAlign,'center');
+ assert.equal(minimal.faceTypography.front.fontFamily,'serif');
+ assert.deepEqual(minimal.artworkPositions.front,{left:20,top:18,width:60,height:60});
+ assert.deepEqual(minimal.textLayers.front,[]);
+ const legacy=estimate({categoryId:'rigid-box',quantity:1,designStudio:{faceTexts:{front:'Legacy front copy'},faceTypography:{front:{fontFamily:'georgia'}}}}).config.designStudio;
+ assert.equal(legacy.textLayers.front[0].id,'legacy-front');
+ assert.equal(legacy.textLayers.front[0].text,'Legacy front copy');
+ assert.equal(legacy.textLayers.front[0].fontFamily,'georgia');
+ assert.deepEqual(legacy.textLayers.front[0].position,{left:12,top:62,width:76,height:25});
+ assert.equal(legacy.customShapeFileName,'');
+ assert.deepEqual(legacy.artworkFiles,{});
+ assert.equal(legacy.aiConcept,null);
+});
+
+test('design studio rejects invalid nested typography, positions, layers and file metadata',()=>{
+ const invalids=[
+  {faceTypography:[]},
+  {faceTypography:{front:[]}},
+  {faceTypography:{front:{fontStyle:'oblique'}}},
+  {faceTypography:{front:{fontWeight:'900'}}},
+  {faceTypography:{front:{fontColor:'blue'}}},
+  {faceTypography:{front:{textAlign:'justify'}}},
+  {faceTypography:{front:{fontSize:9}}},
+  {artworkPositions:[]},
+  {artworkPositions:{front:[]}},
+  {artworkPositions:{front:{width:11}}},
+  {artworkPositions:{front:{height:11}}},
+  {textLayers:[]},
+  {textLayers:{front:{not:'an array'}}},
+  {textLayers:{front:[null]}},
+  {textLayers:{front:[{id:'duplicate',text:'one'},{id:'duplicate',text:'two'}]}},
+  {textLayers:{front:[{id:'headline',text:'x'.repeat(121)}]}},
+  {textLayers:{front:[{id:'headline',fontFamily:'comic-sans'}]}},
+  {textLayers:{front:[{id:'headline',fontStyle:'oblique'}]}},
+  {textLayers:{front:[{id:'headline',fontWeight:'900'}]}},
+  {textLayers:{front:[{id:'headline',fontColor:'red'}]}},
+  {textLayers:{front:[{id:'headline',textAlign:'justify'}]}},
+  {textLayers:{front:[{id:'headline',position:[]}]}},
+  {textLayers:{front:[{id:'headline',position:{left:90}}]}},
+  {customShapeFileName:'x'.repeat(121)},
+  {artworkFiles:[]},
+  {artworkFiles:{front:[]}},
+  {artworkFiles:{front:{fileName:'',sizeBytes:1}}},
+  {artworkFiles:{front:{fileName:'brand.svg',sizeBytes:16*1024*1024}}},
+  {artworkFiles:{front:{fileName:'brand.svg',sizeBytes:-1}}},
+  {aiConcept:'x'.repeat(121)}
+ ];
+ for(const designStudio of invalids)assert.throws(()=>estimate({categoryId:'rigid-box',quantity:1,designStudio}),JSON.stringify(designStudio));
+});
