@@ -13,6 +13,7 @@
     "coverage": "node --experimental-test-coverage --test tests/*.test.mjs",
     "db:migrate": "node apps/api/migrate.mjs",
     "admin:bootstrap": "node apps/api/bootstrap.mjs",
+    "db:seed-demo": "node scripts/seed-demo.mjs",
     "schema:preflight": "node scripts/schema-preflight.mjs"
   }
 }
