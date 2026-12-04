@@ -106,7 +106,7 @@ test('catalog, CMS and site configuration routes cover create, conflict, archive
   assert.equal((await call('/api/v1/admin/management/products','POST',{categoryId:'route-edge-box',name:'Duplicate Product',slug:'route-product'})).status,409);
   assert.equal((await call('/api/v1/admin/management/categories/route-edge-box','DELETE')).status,409);
   assert.equal((await call('/api/v1/admin/management/products/'+product.body.id,'DELETE')).status,200);
-  assert.equal((await call('/api/v1/admin/management/categories/route-edge-box','DELETE')).status,200);
+  assert.equal((await call('/api/v1/admin/management/categories/route-edge-box','DELETE')).status,409,'Archived products remain linked for historical references and keep their category intact');
   assert.equal((await call('/api/v1/admin/management/content','PUT',{content:{contactEmail:'not-an-email'}})).status,400);
   assert.equal((await call('/api/v1/admin/management/content','PUT',{content:{contactPhone:'123ABC'}})).status,400);
   assert.equal((await call('/api/v1/admin/management/content','PUT',{content:{heroTitle:'Updated DesignPro',contactEmail:'hello@example.test',contactPhone:'+91 9876543210',ignored:'not persisted'}})).status,200);
