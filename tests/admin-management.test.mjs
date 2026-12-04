@@ -160,3 +160,23 @@ test('admin pricing and product validation rejects unsupported combinations with
   assert.equal(stored,0);
  }finally{await new Promise(resolve=>server.close(resolve));db.close();}
 });
+
+
+test('managed media accepts genuine JPEG and WebP signatures and rejects mismatched or oversized bytes',async()=>{
+ const {db,server}=setup();await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));const base='http://127.0.0.1:'+server.address().port;
+ try{
+  const login=await request(base,'/api/v1/auth/login',{method:'POST',body:{email:'root@designpro.test',password:'Strong Admin Password 123!'}});
+  assert.equal(login.code,200);const cookie=login.cookie,csrf=login.body.csrf;
+  const upload=async(name,dataUrl)=>request(base,'/api/v1/admin/management/media',{method:'POST',cookie,csrf,body:{name,dataUrl}});
+  const jpeg='data:image/jpeg;base64,'+Buffer.from([0xff,0xd8,0xff,0xd9]).toString('base64');
+  const jpegResult=await upload('JPEG asset',jpeg);assert.equal(jpegResult.code,201);
+  const jpegRead=await request(base,jpegResult.body.url);assert.equal(jpegRead.code,200);assert.match(jpegRead.type,/image\/jpeg/);
+  const webp='data:image/webp;base64,'+Buffer.from('RIFFxxxxWEBP').toString('base64');
+  const webpResult=await upload('WebP asset',webp);assert.equal(webpResult.code,201);
+  const webpRead=await request(base,webpResult.body.url);assert.equal(webpRead.code,200);assert.match(webpRead.type,/image\/webp/);
+  const badJpeg='data:image/jpeg;base64,'+Buffer.from('not-a-jpeg').toString('base64');
+  assert.equal((await upload('Bad JPEG',badJpeg)).code,400);
+  const oversized='data:image/png;base64,'+Buffer.alloc(2*1024*1024+1,1).toString('base64');
+  assert.equal((await upload('Oversized asset',oversized)).code,400);
+ }finally{await new Promise(resolve=>server.close(resolve));db.close();}
+});
