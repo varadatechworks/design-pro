@@ -359,7 +359,7 @@ export function createServer(db=migrate(openDb())){
    requireStaff(db,req,'inventory','view');return safeJson(res,200,{inventory:list(db,'SELECT * FROM inventory ORDER BY name')});
   }
   if(pathname==='/api/v1/admin/inventory'&&req.method==='POST'){
-   const actor=requireStaff(db,req,'inventory','create'),x=await body(req);const id=newId('inv'),name=String(x.name||'').slice(0,100),unit=String(x.unit||'pcs').slice(0,20);if(!name)throw httpError(400,'Inventory name required');
+   const actor=requireStaff(db,req,'inventory','create'),x=await body(req);const id=newId('inv'),name=String(x.name||'').trim().slice(0,100),unit=String(x.unit||'pcs').slice(0,20);if(!name)throw httpError(400,'Inventory name required');
    const available=Number(x.available||0),reorder=Number(x.reorderLevel||0);if(!Number.isFinite(available)||available<0||!Number.isFinite(reorder)||reorder<0)throw httpError(400,'Invalid stock quantity');
    db.prepare('INSERT INTO inventory VALUES (?,?,?,?,?,?,?)').run(id,name,unit,available,0,reorder,now());audit(db,actor.id,'inventory.created','inventory',id);return safeJson(res,201,{id,name});
   }

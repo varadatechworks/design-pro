@@ -48,7 +48,7 @@ test('inventory routes validate input, persist stock and expose staff-only reads
  const buyer=await login(base,'route-buyer@example.test');
  assert.equal((await request(base,'/api/v1/admin/inventory',{cookie:buyer.cookie})).status,403);
  assert.equal((await request(base,'/api/v1/admin/inventory',{cookie:admin.cookie})).status,200);
- assert.equal((await request(base,'/api/v1/admin/inventory',{method:'POST',cookie:admin.cookie,csrf:admin.csrf,body:{name:'  '}})).status,400);
+ assert.equal((await request(base,'/api/v1/admin/inventory',{method:'POST',cookie:admin.cookie,csrf:admin.csrf,body:{name:'   '}})).status,400);
  assert.equal((await request(base,'/api/v1/admin/inventory',{method:'POST',cookie:admin.cookie,csrf:admin.csrf,body:{name:'Greyboard',available:-1,reorderLevel:5}})).status,400);
  assert.equal((await request(base,'/api/v1/admin/inventory',{method:'POST',cookie:admin.cookie,csrf:admin.csrf,body:{name:'Greyboard',available:'not-a-number',reorderLevel:5}})).status,400);
  const created=await request(base,'/api/v1/admin/inventory',{method:'POST',cookie:admin.cookie,csrf:admin.csrf,body:{name:'Greyboard sheets',unit:'sheets',available:120,reorderLevel:20}});
