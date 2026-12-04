@@ -100,6 +100,15 @@ test('local Ollama concept output is constrained to compatible design options',a
   assert.equal(result.json.finish,'foil');
   assert.equal(result.json.sideText.back,'thanks');
   assert.equal(result.json.questions.length,1);
+  const defaults=await post(base,{brief:'A premium rigid box with a calm modern design direction and sustainable board.',categoryId:'rigid-box'});
+  assert.equal(defaults.status,200);
+  assert.match(captured.prompt,/Approximate dimensions in mm: \{\"length\":240,\"width\":180,\"height\":80\}/);
+  const bounded=await post(base,{brief:'A premium rigid box with a calm modern design direction and sustainable board.',categoryId:'rigid-box',dimensions:{length:5000,width:0,height:2000}});
+  assert.equal(bounded.status,200);
+  assert.match(captured.prompt,/Approximate dimensions in mm: \{\"length\":2000,\"width\":20,\"height\":1000\}/);
+  const fallback=await post(base,{brief:'A premium rigid box with a calm modern design direction and sustainable board.',categoryId:'rigid-box',dimensions:{length:'240',width:180.5,height:null}});
+  assert.equal(fallback.status,200);
+  assert.match(captured.prompt,/Approximate dimensions in mm: \{\"length\":240,\"width\":180,\"height\":80\}/);
   assert.match(captured.prompt,/CUSTOMER BRIEF START/);
   assert.equal(captured.model,'test-model');
  });}finally{
