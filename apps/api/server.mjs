@@ -259,7 +259,7 @@ export function createServer(db=migrate(openDb())){
   }
   if(pathname==='/api/v1/payments/webhook'&&req.method==='POST'){
    ensurePayments();const raw=await rawBody(req);if(!verifyWebhook(raw,req.headers['x-razorpay-signature'],process.env.RAZORPAY_WEBHOOK_SECRET||''))throw httpError(401,'Invalid webhook signature');
-   const parsed=JSON.parse(raw.toString()),eventId=String(req.headers['x-razorpay-event-id']||'');if(!eventId)throw httpError(400,'Missing event ID');
+   let parsed;try{parsed=JSON.parse(raw.toString('utf8'));}catch{throw httpError(400,'Webhook body must be valid JSON');}const eventId=String(req.headers['x-razorpay-event-id']||'');if(!eventId)throw httpError(400,'Missing event ID');
    runAtomic(db,()=>{const exists=db.prepare('SELECT event_id FROM webhooks WHERE event_id=?').get(eventId);if(exists)return;db.prepare('INSERT INTO webhooks VALUES (?,?,?,?)').run(eventId,'razorpay',createHash('sha256').update(raw).digest('hex'),now());
     const payment=parsed.payload?.payment?.entity;
     if(parsed.event==='payment.captured'&&payment){const p=db.prepare('SELECT * FROM payments WHERE provider_order_id=?').get(payment.order_id);
