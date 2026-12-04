@@ -31,3 +31,16 @@ test('user creation normalizes valid strings and rejects non-string or oversized
   }
  }finally{db.close();}
 });
+
+
+test('user creation falls back to least-privileged customer role for malformed role values',()=>{
+ const db=migrate(openDb(':memory:'));
+ try{
+  for(const [index,role] of [null,42,'customer','SUPER_ADMIN;DROP TABLE users','bad role'].entries()){
+   const user=createUser(db,{email:`fallback-${index}@example.test`,displayName:'Fallback User',password:'A strong test password !',role});
+   assert.equal(user.role,'CUSTOMER');
+  }
+  const privileged=createUser(db,{email:'valid-role@example.test',displayName:'Valid Role',password:'A strong test password !',role:'PRODUCTION_MANAGER'});
+  assert.equal(privileged.role,'PRODUCTION_MANAGER');
+ }finally{db.close();}
+});
