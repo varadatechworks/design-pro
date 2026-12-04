@@ -4,7 +4,6 @@ import {createHash} from 'node:crypto';
 import {openDb,migrate} from '../apps/api/db.mjs';
 import {can} from '../packages/core/policies.mjs';
 import {createUser,getUser,makeSession,sessionFromRequest,requireActor,csrfCheck,profile,clearSession,sessionCookie} from '../apps/api/auth.mjs';
-import {can} from '../packages/core/policies.mjs';
 
 const PASSWORD='A strong session password 123!';
 function fixture(){
