@@ -14,9 +14,9 @@ if(exists?.value===marker){
  process.exit(0);
 }
 const adminEmail=String(process.env.BOOTSTRAP_EMAIL||'').trim().toLowerCase();
-const admin=getUser(db,adminEmail);
+const admin=(adminEmail&&getUser(db,adminEmail))||db.prepare("SELECT * FROM users WHERE role='SUPER_ADMIN' AND status='active' ORDER BY created_at LIMIT 1").get();
 if(!admin||admin.role!=='SUPER_ADMIN'){
- console.error('Bootstrap the local Super Admin first: set BOOTSTRAP_EMAIL and BOOTSTRAP_PASSWORD, then run npm run admin:bootstrap.');
+ console.error('Bootstrap a local Super Admin first with npm run admin:bootstrap, then rerun this command.');
  db.close();
  process.exit(1);
 }
