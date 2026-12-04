@@ -241,3 +241,28 @@ test('expired firm quotes cannot be accepted or converted into orders',async()=>
  db.prepare('UPDATE quotes SET expires_at=? WHERE id=?').run('2000-01-01T00:00:00.000Z',q2.id);
  assert.equal((await request(base,'/api/v1/orders',{method:'POST',cookie:buyer.cookie,csrf:buyer.csrf,body:{quoteId:q2.id,address:'25 Main Road, Bengaluru Karnataka 560040'}})).status,409);
 }));
+
+
+test('refund rejection and fully deducted refunds follow distinct finance review paths',async()=>serve(async(base,db)=>{
+ const admin=await login(base),stamp=new Date().toISOString(),expires=new Date(Date.now()+86400000).toISOString();
+ const buyer=db.prepare("SELECT id FROM users WHERE email='route-buyer@example.test'").get();
+ db.prepare('INSERT INTO quotes(id,user_id,status,configuration,estimate,expires_at,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)')
+  .run('refund-review-q',buyer.id,'accepted','{"quantity":1,"destinationCount":1}','{}',expires,stamp,stamp);
+ db.prepare('INSERT INTO orders(id,quote_id,user_id,status,total_minor,address,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)')
+  .run('refund-review-o','refund-review-q',buyer.id,'pending_payment',10000,'42 Main Road, Bengaluru Karnataka 560040',stamp,stamp);
+ db.prepare('INSERT INTO payments VALUES (?,?,?,?,?,?,?,?,?)')
+  .run('refund-review-p','refund-review-o','uat_simulator',null,null,10000,'captured',stamp,stamp);
+ const insert=db.prepare('INSERT INTO refunds(id,order_id,payment_id,requested_minor,fee_minor,refund_minor,status,requested_by,reason,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)');
+ insert.run('refund-reject','refund-review-o','refund-review-p',5000,0,5000,'requested',buyer.id,'Customer request',stamp,stamp);
+ const post=(id,action,body={})=>request(base,'/api/v1/refunds/'+id+'/'+action,{method:'POST',cookie:admin.cookie,csrf:admin.csrf,body});
+ const rejected=await post('refund-reject','reject',{reviewNotes:'Request rejected after order policy review'});
+ assert.equal(rejected.status,200);assert.equal(rejected.body.status,'rejected');
+ assert.equal(db.prepare('SELECT status FROM refunds WHERE id=?').get('refund-reject').status,'rejected');
+ insert.run('refund-zero','refund-review-o','refund-review-p',5000,0,5000,'requested',buyer.id,'Full deduction review',stamp,stamp);
+ assert.equal((await post('refund-zero','approve',{feeMinor:5000})).status,400,'A deduction needs a meaningful explanation');
+ const approved=await post('refund-zero','approve',{feeMinor:5000,reviewNotes:'Full deduction agreed under the documented cancellation terms'});
+ assert.equal(approved.status,200);assert.equal(approved.body.refundMinor,0);
+ const submitted=await post('refund-zero','submit');
+ assert.equal(submitted.status,409,'Zero-value refunds must not be sent to a gateway');
+ assert.equal(db.prepare('SELECT status FROM refunds WHERE id=?').get('refund-zero').status,'approved');
+}));
