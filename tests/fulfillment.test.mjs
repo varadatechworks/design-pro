@@ -21,3 +21,33 @@ test('shipment coverage requires all delivered units, not merely a tracking numb
  shipments[0].status='delivered';shipments[2].status='delivered';
  assert.equal(shipmentCoverage({destinations,shipments,delivered:true}),true);
 });
+
+
+test('destination normalization handles optional contacts and malformed collection shapes',()=>{
+ const base={recipient:'Customer One',address:'45 Residency Road, Bengaluru Karnataka 560025',quantity:4};
+ assert.equal(normalizeDestinations({destinations:[{...base,phone:null}],quantity:4,expectedCount:1})[0].phone,null);
+ assert.equal(normalizeDestinations({destinations:[{...base,phone:''}],quantity:4,expectedCount:1})[0].phone,null);
+ assert.equal(normalizeDestinations({destinations:[{...base,phone:'+91 98765 43210'}],quantity:4,expectedCount:1})[0].phone,'+91 98765 43210');
+ for(const input of [
+  {destinations:'not-an-array',quantity:4,expectedCount:1},
+  {destinations:[null],quantity:4,expectedCount:1},
+  {destinations:[{...base,phone:'abc'}],quantity:4,expectedCount:1},
+  {destinations:[{...base,quantity:5}],quantity:4,expectedCount:1},
+  {destinations:[{...base,address:'short'}],quantity:4,expectedCount:1},
+  {destinations:[{...base,recipient:'x'}],quantity:4,expectedCount:1},
+  {destinations:[{...base,quantity:1.5}],quantity:4,expectedCount:1},
+  {destinations:[{...base,phone:1234567890}],quantity:4,expectedCount:1},
+  {destinations:[{...base}],quantity:4,expectedCount:0},
+  {destinations:[{...base}],quantity:0,expectedCount:1}
+ ])assert.throws(()=>normalizeDestinations(input));
+ assert.throws(()=>normalizeDestinations({address:'',quantity:1,expectedCount:1}),/address/i);
+});
+
+test('shipment coverage treats missing destination and cancelled quantities as uncovered',()=>{
+ assert.equal(shipmentCoverage({destinations:[],shipments:[]}),false);
+ const destinations=[{id:'a',quantity:2}];
+ assert.equal(shipmentCoverage({destinations,shipments:[]}),false);
+ assert.equal(shipmentCoverage({destinations,shipments:[{destination_id:'a',quantity:2,status:'cancelled'}]}),false);
+ assert.equal(shipmentCoverage({destinations,shipments:[{destination_id:'a',quantity:2,status:'prepared'}]}),false);
+ assert.equal(shipmentCoverage({destinations,shipments:[{destination_id:'a',quantity:2,status:'delivered'}],delivered:true}),true);
+});
