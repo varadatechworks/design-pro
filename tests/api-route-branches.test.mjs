@@ -96,3 +96,41 @@ test('health route reports feature switches accurately without leaking configura
   assert.equal(JSON.stringify(disabled.body).includes('RAZORPAY_KEY_SECRET'),false);
  }finally{for(const [key,value] of Object.entries(previous)){if(value===undefined)delete process.env[key];else process.env[key]=value;}}
 }));
+
+
+test('firm quote acceptance enforces verified email, ownership and expiry before order creation',async()=>serve(async(base,db)=>{
+ const prior=process.env.REQUIRE_VERIFIED_EMAIL_FOR_CHECKOUT;
+ try{
+  const unverified=createUser(db,{email:'unverified-accept@example.test',displayName:'Unverified Buyer',password:PASSWORD,verified:false});
+  const buyer=await login(base,'unverified-accept@example.test'),admin=await login(base);
+  const quote=await request(base,'/api/v1/quotes',{method:'POST',cookie:buyer.cookie,csrf:buyer.csrf,body:{categoryId:'rigid-box',quantity:10}});
+  assert.equal(quote.status,201);
+  const firm=await request(base,'/api/v1/quotes/'+quote.body.id+'/firm',{method:'POST',cookie:admin.cookie,csrf:admin.csrf,body:{firmTotalMinor:50000,reviewNotes:'Reviewed stock, manufacturing tolerances and delivery requirements'}});
+  assert.equal(firm.status,200);
+  process.env.REQUIRE_VERIFIED_EMAIL_FOR_CHECKOUT='true';
+  assert.equal((await request(base,'/api/v1/quotes/'+quote.body.id+'/accept',{method:'POST',cookie:buyer.cookie,csrf:buyer.csrf,body:{}})).status,403);
+  db.prepare('UPDATE users SET email_verified=1 WHERE id=?').run(unverified.id);
+  db.prepare('UPDATE quotes SET expires_at=? WHERE id=?').run('2000-01-01T00:00:00.000Z',quote.body.id);
+  assert.equal((await request(base,'/api/v1/quotes/'+quote.body.id+'/accept',{method:'POST',cookie:buyer.cookie,csrf:buyer.csrf,body:{}})).status,409);
+  db.prepare('UPDATE quotes SET expires_at=? WHERE id=?').run(new Date(Date.now()+86400000).toISOString(),quote.body.id);
+  assert.equal((await request(base,'/api/v1/quotes/'+quote.body.id+'/accept',{method:'POST',cookie:buyer.cookie,csrf:buyer.csrf,body:{}})).status,200);
+ }finally{if(prior===undefined)delete process.env.REQUIRE_VERIFIED_EMAIL_FOR_CHECKOUT;else process.env.REQUIRE_VERIFIED_EMAIL_FOR_CHECKOUT=prior;}
+}));
+
+test('order cancellation is blocked until captured payment obligations are fully refunded',async()=>serve(async(base,db)=>{
+ const admin=await login(base),stamp=new Date().toISOString(),expires=new Date(Date.now()+86400000).toISOString();
+ const insertQuote=db.prepare('INSERT INTO quotes(id,user_id,status,configuration,estimate,expires_at,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)');
+ const insertOrder=db.prepare('INSERT INTO orders(id,quote_id,user_id,status,total_minor,address,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)');
+ const user=db.prepare("SELECT id FROM users WHERE email='route-admin@example.test'").get();
+ for(const [quoteId,orderId] of [['cancel-q1','cancel-o1'],['cancel-q2','cancel-o2']]){
+  insertQuote.run(quoteId,user.id,'accepted',JSON.stringify({quantity:2,destinationCount:1}),JSON.stringify({totalMinor:100000}),expires,stamp,stamp);
+  insertOrder.run(orderId,quoteId,user.id,'pending_payment',100000,'42 Main Road, Bengaluru Karnataka 560040',stamp,stamp);
+ }
+ db.prepare('INSERT INTO payments VALUES (?,?,?,?,?,?,?,?,?)').run('cancel-pay','cancel-o1','uat_simulator',null,null,100000,'captured',stamp,stamp);
+ const cancel=(id)=>request(base,'/api/v1/orders/'+id+'/transition',{method:'POST',cookie:admin.cookie,csrf:admin.csrf,body:{to:'cancelled',reason:'Customer cancellation approved'}});
+ assert.equal((await cancel('cancel-o1')).status,409);
+ db.prepare('INSERT INTO refunds(id,order_id,payment_id,requested_minor,fee_minor,refund_minor,status,requested_by,approved_by,reason,provider_refund_id,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)')
+  .run('cancel-refund','cancel-o1','cancel-pay',100000,0,100000,'succeeded',user.id,'finance-1','Full approved settlement',null,stamp,stamp);
+ assert.equal((await cancel('cancel-o1')).status,200);
+ assert.equal((await cancel('cancel-o2')).status,200);
+}));
