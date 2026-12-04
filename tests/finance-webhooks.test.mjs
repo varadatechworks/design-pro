@@ -28,6 +28,15 @@ test('Razorpay signed webhooks are idempotent and verify amount, currency and pr
  const correct={id:'pay_gateway_1',order_id:'order_provider_1',amount:100000,currency:'INR',status:'captured'};
  assert.equal((await event(url,'payment.captured',{...correct,amount:100},'event_mismatch')).status,200);
  assert.equal(db.prepare('SELECT status FROM payments WHERE id=?').get('pay1').status,'initiated');
+ assert.equal((await event(url,'payment.captured',{...correct,order_id:'unknown-order'},'event_unknown_order')).status,200);
+ assert.equal((await event(url,'payment.captured',{...correct,currency:'USD'},'event_wrong_currency')).status,200);
+ assert.equal((await event(url,'payment.captured',{...correct,status:'authorized'},'event_not_captured')).status,200);
+ db.prepare("UPDATE payments SET provider='other' WHERE id='pay1'").run();
+ assert.equal((await event(url,'payment.captured',correct,'event_wrong_provider')).status,200);
+ db.prepare("UPDATE payments SET provider='razorpay',status='failed' WHERE id='pay1'").run();
+ assert.equal((await event(url,'payment.captured',correct,'event_terminal_payment')).status,200);
+ db.prepare("UPDATE payments SET status='initiated' WHERE id='pay1'").run();
+ assert.equal(db.prepare('SELECT status FROM payments WHERE id=?').get('pay1').status,'initiated');
  assert.equal((await event(url,'payment.captured',correct,'event_valid','a-wrong-signature-secret-123456')).status,401);
  assert.equal((await event(url,'payment.captured',correct,'event_valid')).status,200);
  assert.equal((await event(url,'payment.captured',correct,'event_valid')).status,200);
