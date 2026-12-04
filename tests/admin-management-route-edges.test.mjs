@@ -101,10 +101,11 @@ test('catalog, CMS and site configuration routes cover create, conflict, archive
   assert.equal((await call('/api/v1/admin/management/categories/route-edge-box','PUT',{...category,kind:'unsupported'})).status,400);
   assert.equal((await call('/api/v1/admin/management/products','POST',{categoryId:'route-edge-box',name:'Route Product',slug:'route-product',imageUrl:'javascript:alert(1)'})).status,400);
   assert.equal((await call('/api/v1/admin/management/products','POST',{categoryId:'missing-category',name:'Route Product',slug:'route-product'})).status,400);
-  assert.equal((await call('/api/v1/admin/management/products','POST',{categoryId:'route-edge-box',name:'Route Product',slug:'route-product'})).status,201);
+  const product=await call('/api/v1/admin/management/products','POST',{categoryId:'route-edge-box',name:'Route Product',slug:'route-product'});
+  assert.equal(product.status,201);
   assert.equal((await call('/api/v1/admin/management/products','POST',{categoryId:'route-edge-box',name:'Duplicate Product',slug:'route-product'})).status,409);
   assert.equal((await call('/api/v1/admin/management/categories/route-edge-box','DELETE')).status,409);
-  assert.equal((await call('/api/v1/admin/management/products/route-product','DELETE')).status,200);
+  assert.equal((await call('/api/v1/admin/management/products/'+product.body.id,'DELETE')).status,200);
   assert.equal((await call('/api/v1/admin/management/categories/route-edge-box','DELETE')).status,200);
   assert.equal((await call('/api/v1/admin/management/content','PUT',{content:{contactEmail:'not-an-email'}})).status,400);
   assert.equal((await call('/api/v1/admin/management/content','PUT',{content:{contactPhone:'123ABC'}})).status,400);
