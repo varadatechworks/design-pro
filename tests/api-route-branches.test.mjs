@@ -141,7 +141,7 @@ test('administrative dashboard and user directory enforce staff access and retur
  assert.equal((await request(base,'/api/v1/admin/dashboard',{cookie:buyer.cookie})).status,403);
  const dashboard=await request(base,'/api/v1/admin/dashboard',{cookie:admin.cookie});
  assert.equal(dashboard.status,200);
- assert.ok(dashboard.body.metrics);
+ assert.ok(dashboard.body.counts);
  assert.equal((await request(base,'/api/v1/admin/users',{cookie:buyer.cookie})).status,403);
  const users=await request(base,'/api/v1/admin/users',{cookie:admin.cookie});
  assert.equal(users.status,200);
