@@ -448,3 +448,9 @@ button{cursor:pointer}
 .studio-center .preview-stage{align-items:flex-start!important;justify-content:flex-start!important;padding-top:24px}
 .studio-center .cube-scene{margin:0 auto!important;flex:none}
 @media(max-width:740px){.middle-preview-controls{margin:0 10px 10px}.middle-preview-control-row{gap:7px}.middle-preview-control-row .rotation-control{width:100%}.middle-preview-control-row .rotation-control input{flex:1;max-width:none}.studio-center .preview-stage{padding-top:14px}}
+
+
+/* Centre the 3D concept within the available preview canvas at every desktop and tablet width. */
+.studio-center .preview-stage{position:relative;display:flex;align-items:center;justify-content:center;}
+.studio-center .preview-stage>.cube-scene{position:absolute;left:50%;top:50%;margin:0;transform:translate(-50%,-50%);flex:none;}
+@media(max-width:740px){.studio-center .preview-stage>.cube-scene{top:48%;}}

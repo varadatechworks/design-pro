@@ -28,6 +28,15 @@ test('Razorpay signed webhooks are idempotent and verify amount, currency and pr
  const correct={id:'pay_gateway_1',order_id:'order_provider_1',amount:100000,currency:'INR',status:'captured'};
  assert.equal((await event(url,'payment.captured',{...correct,amount:100},'event_mismatch')).status,200);
  assert.equal(db.prepare('SELECT status FROM payments WHERE id=?').get('pay1').status,'initiated');
+ assert.equal((await event(url,'payment.captured',{...correct,order_id:'unknown-order'},'event_unknown_order')).status,200);
+ assert.equal((await event(url,'payment.captured',{...correct,currency:'USD'},'event_wrong_currency')).status,200);
+ assert.equal((await event(url,'payment.captured',{...correct,status:'authorized'},'event_not_captured')).status,200);
+ db.prepare("UPDATE payments SET provider='other' WHERE id='pay1'").run();
+ assert.equal((await event(url,'payment.captured',correct,'event_wrong_provider')).status,200);
+ db.prepare("UPDATE payments SET provider='razorpay',status='failed' WHERE id='pay1'").run();
+ assert.equal((await event(url,'payment.captured',correct,'event_terminal_payment')).status,200);
+ db.prepare("UPDATE payments SET status='initiated' WHERE id='pay1'").run();
+ assert.equal(db.prepare('SELECT status FROM payments WHERE id=?').get('pay1').status,'initiated');
  assert.equal((await event(url,'payment.captured',correct,'event_valid','a-wrong-signature-secret-123456')).status,401);
  assert.equal((await event(url,'payment.captured',correct,'event_valid')).status,200);
  assert.equal((await event(url,'payment.captured',correct,'event_valid')).status,200);
@@ -41,4 +50,19 @@ test('Razorpay signed webhooks are idempotent and verify amount, currency and pr
  assert.equal((await event(url,'refund.processed',refund,'refund_valid')).status,200);
  assert.equal(db.prepare('SELECT status FROM refunds WHERE id=?').get('r1').status,'succeeded');
  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM audit_events WHERE event_type='refund.succeeded.webhook'").get().n,1);
+}));
+
+
+test('webhook rejects malformed signed JSON and missing event IDs and safely ignores empty event entities',async()=>fixture(async(url,db)=>{
+ const secret='whsec_test_no_real_value_123456';
+ const rawPost=async(raw,eventId='raw-event')=>{
+  const signature=createHmac('sha256',secret).update(raw).digest('hex');
+  const response=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json','x-razorpay-signature':signature,...(eventId?{'x-razorpay-event-id':eventId}:{})},body:raw});
+  return {status:response.status,body:await response.json()};
+ };
+ assert.equal((await rawPost('{broken-json')).status,400);
+ assert.equal((await rawPost(JSON.stringify({event:'payment.captured',payload:{payment:{entity:{}}}}),'' )).status,400);
+ assert.equal((await event(url,'payment.captured',null,'event_empty_entity')).status,200);
+ assert.equal((await event(url,'payment.failed',{id:'payment',status:'failed'},'event_unhandled')).status,200);
+ assert.equal(db.prepare('SELECT status FROM payments WHERE id=?').get('pay1').status,'initiated');
 }));

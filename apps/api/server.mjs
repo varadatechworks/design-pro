@@ -13,12 +13,13 @@ import {DEFAULT_GRANTS,FLOWS,can,changeState} from '../../packages/core/policies
 import {planRefund} from '../../packages/skeleton/refunds.mjs';
 import {verifyCheckoutSignature,verifyWebhook} from '../../packages/skeleton/signatures.mjs';
 import {migrateAdmin,publicCatalog,getRateCard,handleAdminApi} from './admin-management.mjs';
+import {consumeRateLimit} from '../../packages/core/rate-limit.mjs';
 
 const WEB_ROOT=resolve(fileURLToPath(new URL('../web/',import.meta.url)));
-const PROD=process.env.NODE_ENV==='production';
+const isProduction=()=>process.env.NODE_ENV==='production';
 function httpError(code,message,publicMessage=false){return Object.assign(new Error(message),{status:code,publicMessage});}
 function safeJson(res,status,data){const body=JSON.stringify(data);res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Referrer-Policy':'strict-origin-when-cross-origin'});res.end(body);}
-function rateLimit(rate,req,group,max){const k=(req.socket.remoteAddress||'?')+':'+group;const t=Date.now(),window=60_000,old=rate.get(k)||[];const valid=old.filter(x=>t-x<window);if(valid.length>=max)throw httpError(429,'Too many requests. Try again shortly.');valid.push(t);rate.set(k,valid);if(rate.size>50000)rate.clear();}
+function rateLimit(rate,req,group,max){const k=(req.socket.remoteAddress||'?')+':'+group;if(!consumeRateLimit(rate,k,max))throw httpError(429,'Too many requests. Try again shortly.');}
 async function body(req,max=80_000){
  const raw=await rawBody(req,max);
  if(raw.length&&!/^application\/json(?:;|$)/i.test(String(req.headers['content-type']||'')))throw httpError(415,'Send JSON with Content-Type: application/json.');
@@ -29,7 +30,6 @@ async function body(req,max=80_000){
 async function rawBody(req,max=250_000){const parts=[];let n=0;for await(const part of req){n+=part.length;if(n>max)throw httpError(413,'Request too large');parts.push(part);}return Buffer.concat(parts);}
 function ownOrStaff(actor,userId,resource='orders'){return actor.id===userId||(actor.role!=='CUSTOMER'&&can(actor,resource,'view'));}
 function moneyInt(v,name){return strictMinorUnits(v,name);}
-function addressText(v){return String(v||'').trim().slice(0,800);}
 function safeRoleGrants(g){if(!g||typeof g!=='object'||Array.isArray(g))throw httpError(400,'Invalid role permissions');const result={};for(const [k,actions] of Object.entries(g)){if(!/^[a-z_]{2,40}$/.test(k)||!Array.isArray(actions)||actions.some(x=>!['view','create','edit','delete','approve','export','manage'].includes(x)))throw httpError(400,'Invalid permissions');result[k]=[...new Set(actions)];}return result;}
 function requireStaff(db,req,resource,action){const u=requireActor(db,req,resource,action);if(u.role==='CUSTOMER')throw httpError(403,'Staff permission required');return u;}
 function getOrder(db,id){const r=db.prepare('SELECT * FROM orders WHERE id=?').get(id);if(!r)throw httpError(404,'Order not found');return r;}
@@ -38,7 +38,7 @@ function shipmentsFor(db,orderId){return list(db,'SELECT * FROM shipments WHERE 
 function getQuote(db,id){const r=db.prepare('SELECT * FROM quotes WHERE id=?').get(id);if(!r)throw httpError(404,'Quote not found');return r;}
 function list(db,sql,...args){return db.prepare(sql).all(...args);}
 function ensurePayments(){if(process.env.PAYMENTS_ENABLED!=='true'||!process.env.RAZORPAY_KEY_ID||!process.env.RAZORPAY_KEY_SECRET)throw httpError(503,'Online payment is not configured. Contact sales for an offline invoice.');}
-function requireVerifiedBuyer(actor){if((PROD||process.env.REQUIRE_VERIFIED_EMAIL_FOR_CHECKOUT==='true')&&!actor.email_verified)throw httpError(403,'Verify your email address before checkout. Please contact support if you did not receive an email.');}
+function requireVerifiedBuyer(actor){if((isProduction()||process.env.REQUIRE_VERIFIED_EMAIL_FOR_CHECKOUT==='true')&&!actor.email_verified)throw httpError(403,'Verify your email address before checkout. Please contact support if you did not receive an email.');}
 async function razorpay(path,{method='GET',data}={}){ensurePayments();const auth=Buffer.from(`${process.env.RAZORPAY_KEY_ID}:${process.env.RAZORPAY_KEY_SECRET}`).toString('base64');const response=await fetch('https://api.razorpay.com/v1'+path,{method,headers:{'Authorization':'Basic '+auth,'Content-Type':'application/json'},body:data?JSON.stringify(data):undefined,signal:AbortSignal.timeout(12000)});const out=await response.json();if(!response.ok)throw httpError(502,'Payment provider rejected the request');return out;}
 
 const localAiError=(code,message)=>httpError(code,message,true);
@@ -104,7 +104,7 @@ async function localDesignConcept({brief,categoryId,material,finish,dimensions})
 
 function auditOrder(db,actor,event,id,extra={}){audit(db,actor?.id||null,event,'order',id,extra);}
 function publicQuote(q){return {...q,configuration:JSON.parse(q.configuration),estimate:JSON.parse(q.estimate)};}
-function respondStatic(req,res,path){const routes={'/':'index.html','/index.html':'index.html','/styles.css':'styles.css','/app.js':'app.js','/ux.css':'ux.css','/admin':'admin.html','/admin/':'admin.html','/admin.html':'admin.html','/admin.js':'admin.js','/admin.css':'admin.css','/assets/brand.svg':'assets/brand.svg'};const asset=routes[path];if(!asset)return false;const file=resolve(WEB_ROOT,asset);if(!file.startsWith(WEB_ROOT)||!existsSync(file))return false;const types={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8','.js':'text/javascript; charset=utf-8','.svg':'image/svg+xml'};res.writeHead(200,{'Content-Type':types[extname(file)]||'application/octet-stream','Cache-Control':PROD?'public, max-age=300':'no-store','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'self'; img-src 'self' data: https:; style-src 'self'; script-src 'self'; connect-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'"});res.end(readFileSync(file));return true;}
+function respondStatic(req,res,path){const routes={'/':'index.html','/index.html':'index.html','/styles.css':'styles.css','/app.js':'app.js','/ux.css':'ux.css','/admin':'admin.html','/admin/':'admin.html','/admin.html':'admin.html','/admin.js':'admin.js','/admin.css':'admin.css','/assets/brand.svg':'assets/brand.svg'};const asset=routes[path];if(!asset)return false;const file=resolve(WEB_ROOT,asset);if(!file.startsWith(WEB_ROOT)||!existsSync(file))return false;const types={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8','.js':'text/javascript; charset=utf-8','.svg':'image/svg+xml'};res.writeHead(200,{'Content-Type':types[extname(file)]||'application/octet-stream','Cache-Control':isProduction()?'public, max-age=300':'no-store','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'self'; img-src 'self' data: https:; style-src 'self'; script-src 'self'; connect-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'"});res.end(readFileSync(file));return true;}
 
 function serveManagedMedia(db,res,id){
  const asset=db.prepare('SELECT data_url,mime_type FROM media_assets WHERE id=?').get(id);
@@ -132,7 +132,7 @@ export function createServer(db=migrate(openDb())){
   if(req.method==='GET'&&pathname.startsWith('/pages/')){if(serveCmsPage(db,res,decodeURIComponent(pathname.slice('/pages/'.length))))return;throw httpError(404,'Page not found');}
   if(req.method==='GET'&&respondStatic(req,res,pathname))return;
   if(await handleAdminApi({db,req,res,pathname}))return;
-  if(pathname==='/api/v1/health')return safeJson(res,200,{status:'ok',application:'DesignPro',paymentsEnabled:process.env.PAYMENTS_ENABLED==='true',uatDemoEnabled:!PROD&&process.env.UAT_DEMO_ENABLED==='true',aiProvider:process.env.AI_PROVIDER==='ollama'?'ollama':'disabled'});
+  if(pathname==='/api/v1/health')return safeJson(res,200,{status:'ok',application:'DesignPro',paymentsEnabled:process.env.PAYMENTS_ENABLED==='true',uatDemoEnabled:!isProduction()&&process.env.UAT_DEMO_ENABLED==='true',aiProvider:process.env.AI_PROVIDER==='ollama'?'ollama':'disabled'});
   if(pathname==='/api/v1/catalog'&&req.method==='GET')return safeJson(res,200,publicCatalog(db));
    if(pathname==='/api/v1/ai/design-concepts'&&req.method==='POST'){rateLimit(rate,req,'ai-design',8);const input=await body(req,6000);const brief=typeof input.brief==='string'?input.brief.trim():'';if(brief.length<20||brief.length>1500)throw httpError(400,'Describe your product, audience and design mood in 20 to 1,500 characters.');return safeJson(res,200,await localDesignConcept({brief,categoryId:input.categoryId,material:input.material,finish:input.finish,dimensions:input.dimensions}));}
   if(pathname==='/api/v1/estimate'&&req.method==='POST'){rateLimit(rate,req,'estimate',60);return safeJson(res,200,estimate(await body(req),getRateCard(db),publicCatalog(db).categories));}
@@ -145,12 +145,12 @@ export function createServer(db=migrate(openDb())){
   if(pathname==='/api/v1/auth/login'&&req.method==='POST'){
    rateLimit(rate,req,'login',10);const x=await body(req);const user=getUser(db,x.email);
    if(!user||user.status!=='active'||!verifyPassword(x.password,user.password_hash))throw httpError(401,'Invalid email or password');
-   const s=makeSession(db,user);res.setHeader('Set-Cookie',sessionCookie(s.token,{secure:PROD}));
+   const s=makeSession(db,user);res.setHeader('Set-Cookie',sessionCookie(s.token,{secure:isProduction()}));
    audit(db,user.id,'auth.login','user',user.id);return safeJson(res,200,{user:s.profile,csrf:s.csrf});
   }
   if(pathname==='/api/v1/auth/csrf'&&req.method==='GET'){const u=sessionFromRequest(db,req);if(!u)throw httpError(401,'Not signed in');const token=String(req.headers.cookie||'').split(';').map(x=>x.trim()).find(x=>x.startsWith('dp_session='));const csrf=randomBytes(24).toString('base64url');db.prepare('UPDATE sessions SET csrf_hash=? WHERE token_hash=?').run(createHash('sha256').update(csrf).digest('hex'),createHash('sha256').update(token.slice(11)).digest('hex'));return safeJson(res,200,{csrf});}
   if(pathname==='/api/v1/auth/me'&&req.method==='GET'){const u=sessionFromRequest(db,req);if(!u)throw httpError(401,'Not signed in');return safeJson(res,200,{user:profile(u)});}
-  if(pathname==='/api/v1/auth/logout'&&req.method==='POST'){csrfCheck(db,req);clearSession(db,req);res.setHeader('Set-Cookie',sessionCookie('',{secure:PROD})+'; Max-Age=0');return safeJson(res,200,{ok:true});}
+  if(pathname==='/api/v1/auth/logout'&&req.method==='POST'){csrfCheck(db,req);clearSession(db,req);res.setHeader('Set-Cookie',sessionCookie('',{secure:isProduction()})+'; Max-Age=0');return safeJson(res,200,{ok:true});}
 
   if(pathname==='/api/v1/quotes'&&req.method==='POST'){
    const actor=requireActor(db,req,'quotes','create');const input=await body(req),result=estimate(input,getRateCard(db),publicCatalog(db).categories);
@@ -178,7 +178,7 @@ export function createServer(db=migrate(openDb())){
   if(pathname==='/api/v1/orders'&&req.method==='POST'){
    const actor=requireActor(db,req,'orders','create');const x=await body(req),q=getQuote(db,x.quoteId);
    if(q.user_id!==actor.id)throw httpError(403,'Not your quotation');if(q.status!=='accepted'||q.expires_at<now())throw httpError(409,'Accept a current firm quote first');
-   if(PROD&&!actor.email_verified)throw httpError(403,'Verified email required before placing live orders');
+   if(isProduction()&&!actor.email_verified)throw httpError(403,'Verified email required before placing live orders');
    const configuration=JSON.parse(q.configuration);let destinations;try{destinations=normalizeDestinations({destinations:x.destinations,address:x.address,expectedCount:configuration.destinationCount??1,quantity:configuration.quantity});}catch(e){throw httpError(400,e.message);}
    const id=newId('ord'),t=now();runAtomic(db,()=>{db.prepare('INSERT INTO orders (id,quote_id,user_id,status,total_minor,address,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?)').run(id,q.id,actor.id,'pending_payment',q.firm_total_minor,destinations.length===1?destinations[0].address:'Multiple delivery locations',t,t);
     const add=db.prepare('INSERT INTO order_destinations (id,order_id,recipient,address,phone,quantity,created_at) VALUES (?,?,?,?,?,?,?)');for(const destination of destinations)add.run(newId('dst'),id,destination.recipient,destination.address,destination.phone,destination.quantity,t);
@@ -229,7 +229,7 @@ export function createServer(db=migrate(openDb())){
   // UAT-only checkout event, never a production or customer-facing payment bypass.
   // This simulates a captured advance so staff can test proof, manufacturing and dispatch.
   if(pathname==='/api/v1/admin/uat/capture-payment'&&req.method==='POST'){
-   if(PROD||process.env.UAT_DEMO_ENABLED!=='true')throw httpError(404,'Not found');
+   if(isProduction()||process.env.UAT_DEMO_ENABLED!=='true')throw httpError(404,'Not found');
    const actor=requireStaff(db,req,'payments','edit');
    if(actor.role!=='SUPER_ADMIN')throw httpError(403,'Only the Super Admin can record a simulated UAT payment');
    const x=await body(req),order=getOrder(db,x.orderId);
@@ -259,7 +259,7 @@ export function createServer(db=migrate(openDb())){
   }
   if(pathname==='/api/v1/payments/webhook'&&req.method==='POST'){
    ensurePayments();const raw=await rawBody(req);if(!verifyWebhook(raw,req.headers['x-razorpay-signature'],process.env.RAZORPAY_WEBHOOK_SECRET||''))throw httpError(401,'Invalid webhook signature');
-   const parsed=JSON.parse(raw.toString()),eventId=String(req.headers['x-razorpay-event-id']||'');if(!eventId)throw httpError(400,'Missing event ID');
+   let parsed;try{parsed=JSON.parse(raw.toString('utf8'));}catch{throw httpError(400,'Webhook body must be valid JSON');}const eventId=String(req.headers['x-razorpay-event-id']||'');if(!eventId)throw httpError(400,'Missing event ID');
    runAtomic(db,()=>{const exists=db.prepare('SELECT event_id FROM webhooks WHERE event_id=?').get(eventId);if(exists)return;db.prepare('INSERT INTO webhooks VALUES (?,?,?,?)').run(eventId,'razorpay',createHash('sha256').update(raw).digest('hex'),now());
     const payment=parsed.payload?.payment?.entity;
     if(parsed.event==='payment.captured'&&payment){const p=db.prepare('SELECT * FROM payments WHERE provider_order_id=?').get(payment.order_id);
@@ -307,7 +307,7 @@ export function createServer(db=migrate(openDb())){
   }
   // Controlled refund settlement for UAT simulated advances. No external payout is issued.
   if(pathname==='/api/v1/admin/uat/settle-refund'&&req.method==='POST'){
-   if(PROD||process.env.UAT_DEMO_ENABLED!=='true')throw httpError(404,'Not found');
+   if(isProduction()||process.env.UAT_DEMO_ENABLED!=='true')throw httpError(404,'Not found');
    const actor=requireStaff(db,req,'refunds','approve');if(actor.role!=='SUPER_ADMIN')throw httpError(403,'Only Super Admin may settle a simulated UAT refund');
    const x=await body(req),refund=db.prepare('SELECT refunds.*,payments.provider FROM refunds JOIN payments ON payments.id=refunds.payment_id WHERE refunds.id=?').get(x.refundId);
    if(!refund)throw httpError(404,'Refund request not found');
@@ -359,7 +359,7 @@ export function createServer(db=migrate(openDb())){
    requireStaff(db,req,'inventory','view');return safeJson(res,200,{inventory:list(db,'SELECT * FROM inventory ORDER BY name')});
   }
   if(pathname==='/api/v1/admin/inventory'&&req.method==='POST'){
-   const actor=requireStaff(db,req,'inventory','create'),x=await body(req);const id=newId('inv'),name=String(x.name||'').slice(0,100),unit=String(x.unit||'pcs').slice(0,20);if(!name)throw httpError(400,'Inventory name required');
+   const actor=requireStaff(db,req,'inventory','create'),x=await body(req);const id=newId('inv'),name=String(x.name||'').trim().slice(0,100),unit=String(x.unit||'pcs').slice(0,20);if(!name)throw httpError(400,'Inventory name required');
    const available=Number(x.available||0),reorder=Number(x.reorderLevel||0);if(!Number.isFinite(available)||available<0||!Number.isFinite(reorder)||reorder<0)throw httpError(400,'Invalid stock quantity');
    db.prepare('INSERT INTO inventory VALUES (?,?,?,?,?,?,?)').run(id,name,unit,available,0,reorder,now());audit(db,actor.id,'inventory.created','inventory',id);return safeJson(res,201,{id,name});
   }

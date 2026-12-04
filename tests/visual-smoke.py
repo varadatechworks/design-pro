@@ -32,8 +32,9 @@ BASE_MOCK={
 }
 
 MOCK_SCRIPT=r'''window.__requests=[];
-window.fetch=async(u,opts={})=>{const path=String(u),method=opts.method||'GET';window.__requests.push({path,method,body:opts.body||null});
+window.fetch=async(u,opts={})=>{const requestUrl=String(u),path=requestUrl.split('?')[0],method=opts.method||'GET';window.__requests.push({path:requestUrl,method,body:opts.body||null});
  if(path.endsWith('/estimate'))return {ok:true,status:200,json:async()=>({quantity:20,totalMinor:160000,unitInclTaxMinor:8000,netMinor:130000,costMinor:110000,taxMinor:30000,status:'indicative',breakdown:[{label:'Production',costMinor:110000}],warnings:['Illustrative pricing, not a firm quote.'],leadDays:7})};
+ if(path==='/api/v1/auth/login'&&method==='POST')return {ok:true,status:200,json:async()=>({user:{id:'u1',role:'CUSTOMER',displayName:'Aarav Patel',email:'qa@example.test'},csrf:'mockcsrf'})};
  if(method!=='GET')return {ok:true,status:200,json:async()=>({message:'UAT request accepted',id:'mock_action'})};
  const data=window.__mock[path];const success=!!data&&!data.error;
  return {ok:success,status:success?200:401,json:async()=>data||{error:'Not signed in'}};
@@ -221,6 +222,20 @@ def page_setup(browser,viewport,role):
  assert not page.evaluate('document.documentElement.scrollWidth > innerWidth'),'Unexpected horizontal overflow after design studio interaction'
  return page,errors
 
+def guest_page_setup(browser,viewport):
+ page=browser.new_page(viewport=viewport,device_scale_factor=1)
+ errors=[];page.on('pageerror',lambda error:errors.append(str(error)))
+ page.set_content(HTML)
+ page.add_style_tag(content=CSS)
+ mock={**BASE_MOCK,'/api/v1/catalog':CATALOG,'/api/v1/site-content':{'content':{'heroTitle':'Beyond ordinary. | Made for wonder.'},'pages':[]},'/api/v1/auth/me':{'error':'Not signed in'}}
+ page.evaluate('(x)=>window.__mock=x',mock)
+ page.add_script_tag(content=MOCK_SCRIPT)
+ page.add_script_tag(content=SCRIPT)
+ page.wait_for_function("() => document.querySelector('#guestStudioLock') !== null",timeout=5000)
+ page.wait_for_function("() => document.querySelector('#grandTotal')?.textContent !== 'Calculating…' && document.querySelector('#grandTotal')?.textContent !== '—'",timeout=5000)
+ return page,errors
+
+
 def run():
  global CATALOG
  # Stable catalog snapshot from the app catalog module.
@@ -231,24 +246,115 @@ def run():
   browser=p.chromium.launch(executable_path=os.environ.get('CHROMIUM_PATH') or shutil.which('chromium') or shutil.which('chromium-browser') or p.chromium.executable_path,headless=True,args=['--no-sandbox'])
   for width in (375,768,1440):
    pg,errors=page_setup(browser,{'width':width,'height':900},'SUPER_ADMIN')
+   if width==375:
+    # Verify the mobile navigation opens and closes through actual pointer interaction.
+    menu=pg.locator('#menuToggle')
+    assert menu.is_visible(),'Mobile navigation toggle must be visible at 375px'
+    menu.click()
+    assert menu.get_attribute('aria-expanded')=='true'
+    assert pg.locator('.nav.menu-open').count()==1
+    pg.locator('.nav a').first.click()
+    assert menu.get_attribute('aria-expanded')=='false'
+    assert pg.locator('.nav.menu-open').count()==0
    assert pg.locator('.portal-sidebar').count()==1
    assert pg.locator('.mini-stat').count()>=4
+   pg.evaluate("""() => {
+    window.__tabClickProbe={capture:0,bubble:0};
+    document.addEventListener('click',()=>window.__tabClickProbe.capture++,true);
+    document.addEventListener('click',()=>window.__tabClickProbe.bubble++);
+   }""")
    pg.locator('[data-tab="shipping"]').click()
-   pg.wait_for_timeout(40)
+   # Rendering the workspace tab is async: wait for the orders API response to
+   # populate the eligible-order selector instead of racing the DOM update.
+   try:
+    pg.wait_for_function("() => { const select=document.querySelector('#shipmentForm select[name=orderId]'); return !!select && [...select.options].some(option=>option.value==='ord_UAT_SAMPLE_00002'); }", timeout=3000)
+   except Exception as exc:
+    diagnostics=pg.evaluate("""() => ({
+     tabButtons:[...document.querySelectorAll('[data-tab]')].map(b=>({tab:b.dataset.tab,active:b.classList.contains('active')})),
+     workspaceText:document.querySelector('#workspaceData')?.innerText||null,
+     shipmentForm:!!document.querySelector('#shipmentForm'),
+     shipmentOptions:[...(document.querySelector('#shipmentForm select[name=orderId]')?.options||[])].map(o=>({value:o.value,text:o.textContent})),
+     requests:window.__requests||[],
+     pageErrors:window.__pageErrors||[],
+     clickProbe:window.__tabClickProbe||null,
+     shippingButton:(()=>{const b=document.querySelector('.workspace-tabs [data-tab="shipping"]');if(!b)return null;const r=b.getBoundingClientRect();return {text:b.innerText,disabled:b.disabled,rect:{x:r.x,y:r.y,width:r.width,height:r.height},hit:document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)?.outerHTML?.slice(0,240)}})()
+    })""")
+    raise AssertionError('Shipping tab failed to populate the eligible order selector. Browser diagnostics: '+json.dumps(diagnostics,ensure_ascii=False)) from exc
    assert pg.locator('#shipmentForm select[name=orderId] option').count()==1
    assert pg.locator('#shipmentDestinationSelect option').count()==1
    pg.locator('[data-tab="orders"]').click()
-   pg.locator('[data-detail="ord_UAT_SAMPLE_00001"]').click()
-   pg.wait_for_timeout(40)
-   assert pg.locator('.detail-panel').count()==1
-   pg.locator('[data-demo-capture="ord_UAT_SAMPLE_00001"]').click()
-   assert pg.locator('#actionDialog').evaluate('(el)=>el.open')
+   # Switching tabs must immediately remove the previous tab's interactive DOM.
+   # Wait for the Orders page to finish rendering before selecting its order row.
+   try:
+    pg.wait_for_function("""() => {
+     const title=document.querySelector('#portalPageTitle');
+     const detailButton=document.querySelector('#workspaceData [data-detail="ord_UAT_SAMPLE_00001"]');
+     return title?.textContent==='Order operations' && !!detailButton &&
+       !document.querySelector('#workspaceData #shipmentForm');
+    }""",timeout=5000)
+   except Exception as exc:
+    diagnostics=pg.evaluate("""() => ({
+     pageTitle:document.querySelector('#portalPageTitle')?.textContent||null,
+     workspaceText:document.querySelector('#workspaceData')?.innerText||null,
+     orderButton:document.querySelector('#workspaceData [data-detail="ord_UAT_SAMPLE_00001"]')?.outerHTML||null,
+     shipmentForm:!!document.querySelector('#workspaceData #shipmentForm'),
+     requests:window.__requests||[],
+     pageErrors:window.__pageErrors||[]
+    })""")
+    raise AssertionError('Orders tab did not finish rendering before order selection. Browser diagnostics: '+json.dumps(diagnostics,ensure_ascii=False)) from exc
+   pg.locator('#workspaceData [data-detail="ord_UAT_SAMPLE_00001"]').click()
+   try:
+    pg.wait_for_function("""() => {
+     const panel=document.querySelector('#orderDetails .detail-panel');
+     return !!panel && panel.textContent.includes('Production & delivery journey');
+    }""",timeout=5000)
+   except Exception as exc:
+    diagnostics=pg.evaluate("""() => ({
+     detailHost:document.querySelector('#orderDetails')?.innerHTML||null,
+     requests:window.__requests||[],
+     toast:document.querySelector('#toast')?.innerText||null,
+     pageErrors:window.__pageErrors||[],
+     detailButton:document.querySelector('[data-detail="ord_UAT_SAMPLE_00001"]')?.outerHTML||null
+    })""")
+    raise AssertionError('Order detail did not render after the detail action. Browser diagnostics: '+json.dumps(diagnostics,ensure_ascii=False)) from exc
+   assert pg.locator('#orderDetails .detail-panel').count()==1
+   assert pg.evaluate("""() => (window.__requests||[]).some(request => request.method==='GET' && request.path.split('?')[0]==='/api/v1/orders/ord_UAT_SAMPLE_00001')"""), 'View details must call the order detail API for the selected order'
+   capture_button=pg.locator('[data-demo-capture="ord_UAT_SAMPLE_00001"]')
+   assert capture_button.count()==1
+   assert capture_button.get_attribute('data-demo-capture-bound')=='true'
+   capture_button.click()
+   try:
+    pg.wait_for_function("() => document.querySelector('#actionDialog')?.open === true",timeout=1500)
+   except Exception as exc:
+    diagnostics=pg.evaluate("""() => ({
+     dialogOpen:document.querySelector('#actionDialog')?.open||false,
+     dialogTitle:document.querySelector('#actionDialogTitle')?.textContent||null,
+     captureButton:document.querySelector('[data-demo-capture]')?.outerHTML||null,
+     requests:window.__requests||[],
+     pageErrors:window.__pageErrors||[],
+     toast:document.querySelector('#toast')?.innerText||null
+    })""")
+    raise AssertionError('UAT capture action did not open its confirmation dialog. Browser diagnostics: '+json.dumps(diagnostics,ensure_ascii=False)) from exc
    pg.locator('#actionDialogCancel').click()
    assert not pg.locator('#actionDialog').evaluate('(el)=>el.open')
    pg.locator('[data-tab="tickets"]').click()
-   assert pg.locator('[data-ticket-detail="tkt_UAT_0001"]').count()==1
-   pg.locator('[data-ticket-detail="tkt_UAT_0001"]').click()
+   ticket_button=pg.locator('[data-ticket-detail="tkt_UAT_0001"]')
+   assert ticket_button.count()==1
+   assert ticket_button.get_attribute('data-ticket-detail-bound')=='true', 'Ticket detail action must be explicitly bound after rendering'
+   ticket_button.click()
+   try:
+    pg.wait_for_function("() => document.querySelector('#ticketDetails .detail-panel') !== null",timeout=3000)
+   except Exception as exc:
+    diagnostics=pg.evaluate("""() => ({
+     ticketPanel:document.querySelector('#ticketDetails')?.innerHTML||null,
+     ticketButton:document.querySelector('[data-ticket-detail="tkt_UAT_0001"]')?.outerHTML||null,
+     requests:window.__requests||[],
+     pageErrors:window.__pageErrors||[],
+     toast:document.querySelector('#toast')?.innerText||null
+    })""")
+    raise AssertionError('Ticket detail action did not render its panel. Browser diagnostics: '+json.dumps(diagnostics,ensure_ascii=False)) from exc
    assert pg.locator('#ticketDetails .detail-panel').count()==1
+   assert pg.evaluate("() => (window.__requests||[]).some(request => request.method==='GET' && request.path.split('?')[0]==='/api/v1/tickets/tkt_UAT_0001')"), 'Opening a service request must fetch its detail from the ticket API'
    pg.evaluate("showAuth('login')")
    assert pg.locator('#authModal').is_visible()
    pg.keyboard.press('Escape')
@@ -260,14 +366,64 @@ def run():
    assert not errors,errors
    pg.close()
   customer,errors=page_setup(browser,{'width':390,'height':844},'CUSTOMER')
-  customer.locator('[data-accept="qte_UAT_SAMPLE_00001"]').click()
-  assert customer.locator('#actionDialog').evaluate('(el)=>el.open')
+  accept_button=customer.locator('[data-accept="qte_UAT_SAMPLE_00001"]')
+  assert accept_button.count()==1
+  assert accept_button.get_attribute('data-accept-bound')=='true', 'Quote acceptance action must be explicitly bound after rendering'
+  accept_button.click()
+  try:
+   customer.wait_for_function("() => document.querySelector('#actionDialog')?.open === true",timeout=1500)
+  except Exception as exc:
+   diagnostics=customer.evaluate("""() => ({dialogOpen:document.querySelector('#actionDialog')?.open||false,button:document.querySelector('[data-accept="qte_UAT_SAMPLE_00001"]')?.outerHTML||null,requests:window.__requests||[],pageErrors:window.__pageErrors||[],toast:document.querySelector('#toast')?.innerText||null})""")
+   raise AssertionError('Quote acceptance action did not open its confirmation dialog. Browser diagnostics: '+json.dumps(diagnostics,ensure_ascii=False)) from exc
   customer.locator('#actionDialogConfirm').click()
   customer.wait_for_timeout(40)
   assert any(x['path'].endswith('/accept') for x in customer.evaluate('window.__requests'))
   assert not errors,errors
   customer.close()
+  guest,guest_errors=guest_page_setup(browser,{'width':390,'height':844})
+  # Guests retain product configuration and live estimates, but every design editor control is disabled.
+  assert guest.locator('#guestStudioLock').is_visible()
+  assert guest.locator('#leftStudioTools').get_attribute('aria-disabled')=='true'
+  for selector in ['#faceTextInput','#faceColorInput','#shapePreset','#customShapeUpload','#customFontUpload','#artworkUpload','#faceImageUpload']:
+   assert guest.locator(selector).is_disabled(),f'Guest must not be able to focus or operate {selector}'
+  for selector in ['#productSelect','#materialSelect','#finishSelect','#quantityInput','#stateSelect','#destinationCountInput','#rotationSlider','#viewFront']:
+   assert not guest.locator(selector).is_disabled(),f'Guest product preview control unexpectedly disabled: {selector}'
+  guest.locator('#quantityInput').fill('25')
+  guest.wait_for_function("() => (window.__requests||[]).some(request => request.path.split('?')[0]==='/api/v1/estimate' && JSON.parse(request.body||'{}').quantity===25)",timeout=3000)
+  assert not guest.evaluate("() => (window.__requests||[]).some(request => request.method==='POST' && request.path.split('?')[0]==='/api/v1/quotes')"),'Guest configuration must not create a quotation'
+  guest.locator('#saveQuoteButton').click()
+  assert guest.locator('#authModal').is_visible(),'Saving a guest estimate must request sign-in'
+  assert not guest.evaluate("() => (window.__requests||[]).some(request => request.method==='POST' && request.path.split('?')[0]==='/api/v1/quotes')")
+  # Exercise the real estimate failure path and subsequent recovery on a mobile viewport.
+  guest.evaluate("""() => {
+   window.__originalMockFetch=window.fetch;
+   window.fetch=async (url,options={}) => {
+    if(String(url).split('?')[0]==='/api/v1/estimate') return {ok:false,status:503,json:async()=>({error:'Estimate service temporarily unavailable'})};
+    return window.__originalMockFetch(url,options);
+   };
+  }""")
+  guest.locator('#quantityInput').fill('26')
+  guest.wait_for_function("() => document.querySelector('#unitPrice')?.textContent.includes('temporarily unavailable') && document.querySelector('#grandTotal')?.textContent==='—'",timeout=3000)
+  assert guest.locator('#grandTotal').get_attribute('role')=='status'
+  assert guest.locator('#saveQuoteButton').is_disabled(),'A failed estimate must never be submittable'
+  guest.evaluate("() => { window.fetch=window.__originalMockFetch; }")
+  guest.locator('#quantityInput').fill('27')
+  guest.wait_for_function("() => document.querySelector('#grandTotal')?.textContent.includes('₹') && !document.querySelector('#saveQuoteButton')?.disabled",timeout=3000)
+  guest.locator('#authEmail').fill('qa@example.test')
+  guest.locator('#authPassword').fill('TestPassword123!')
+  guest.locator('#authSubmit').click()
+  guest.wait_for_function("() => !document.querySelector('#guestStudioLock')",timeout=3000)
+  assert guest.locator('#leftStudioTools').get_attribute('aria-disabled')=='false'
+  for selector in ['#faceTextInput','#faceColorInput','#shapePreset','#customShapeUpload','#customFontUpload','#artworkUpload','#faceImageUpload']:
+   assert not guest.locator(selector).is_disabled(),f'Signed-in design control remained disabled: {selector}'
+  assert guest.locator('#accountButton').inner_text().startswith('Aarav')
+  guest.locator('#accountButton').click()
+  guest.wait_for_function("() => document.querySelector('#guestStudioLock') !== null",timeout=3000)
+  assert guest.locator('#leftStudioTools').get_attribute('aria-disabled')=='true'
+  assert guest.locator('#shapePreset').is_disabled(),'Signing out must re-lock design tools'
+  assert not guest_errors,guest_errors
+  guest.close()
   browser.close()
- print('VISUAL SMOKE PASS: 375px, 390px, 768px and 1440px; admin navigation, eligible shipment, order detail, UAT dialog and customer quote acceptance.')
+ print('VISUAL SMOKE PASS: 375px, 390px, 768px and 1440px; admin navigation, eligible shipment, order detail, UAT dialog, quote acceptance and guest/authenticated design-tool access.')
 
 if __name__=='__main__':run()
