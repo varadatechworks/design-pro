@@ -58,7 +58,7 @@ test('inventory routes validate input, persist stock and expose staff-only reads
  assert.equal(inventory.body.inventory[0].available,120);
 }));
 
-test('custom role validation and role assignment fail closed on privileged paths',async()=>serve(async base,db,adminRecord=>{
+test('custom role validation and role assignment fail closed on privileged paths',async()=>serve(async (base,db,adminRecord)=>{
  const admin=await login(base),buyer=await login(base,'route-buyer@example.test');
  const post=(body)=>request(base,'/api/v1/admin/roles',{method:'POST',cookie:admin.cookie,csrf:admin.csrf,body});
  assert.equal((await request(base,'/api/v1/admin/roles',{method:'POST',cookie:buyer.cookie,csrf:buyer.csrf,body:{code:'OPS_VIEWER',permissions:{catalog:['view']}}})).status,403);
