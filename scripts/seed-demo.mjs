@@ -1,5 +1,5 @@
 import {randomBytes,createHash} from 'node:crypto';
-import {openDb,migrate,migrate as migrateCore,now,newId} from '../apps/api/db.mjs';
+import {openDb,migrate as migrateCore,now,newId} from '../apps/api/db.mjs';
 import {migrateAdmin} from '../apps/api/admin-management.mjs';
 import {createUser,getUser} from '../apps/api/auth.mjs';
 import {CATEGORIES} from '../packages/core/catalog.mjs';
@@ -37,7 +37,6 @@ try{
  insert('INSERT OR IGNORE INTO sessions VALUES (?,?,?,?,?)',id('ses'),customer.id,createHash('sha256').update(randomBytes(32)).digest('hex'),date(2),date(9));
  insert('INSERT OR IGNORE INTO custom_roles VALUES (?,?,?,?,?,?)','DEMO_SUPPORT','Demo Support',JSON.stringify({tickets:['view','create','edit'],orders:['view']}),'active',admin.id,timestamp);
 
- const categoryIds=CATEGORIES.map(x=>x.id);
  for(let i=0;i<CATEGORIES.length;i++){
   const c=CATEGORIES[i],productId='demo-product-'+c.id,slug='demo-'+c.id;
   insert('INSERT OR IGNORE INTO catalog_products (id,category_id,name,slug,description,sku,image_url,specifications,active,sort_order,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
@@ -72,12 +71,12 @@ try{
  const quoteIds=[id('qte'),id('qte'),id('qte')];
  const orderIds=[id('ord'),id('ord'),id('ord')];
  const proofIds=[id('prf'),id('prf'),id('prf')];
- const statuses=['indicative','firm','accepted'];
+ const statuses=['firm','accepted','accepted'];
  for(let i=0;i<3;i++){
   const t=date(3-i),qStatus=statuses[i];
   insert('INSERT INTO quotes (id,user_id,organization_id,status,configuration,estimate,version,firm_total_minor,expires_at,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
    quoteIds[i],customer.id,null,qStatus,JSON.stringify({...config,quantity:100+i*50}),JSON.stringify({...estimate,totalMinor:estimate.totalMinor+i*125000}),i===0?1:2,i===0?null:estimate.totalMinor+i*125000,new Date(Date.now()+14*86400000).toISOString(),t,t);
-  const orderStatus=['pending_payment','pending_proof','in_production'][i];
+  const orderStatus=['pending_payment','pending_proof','shipped'][i];
   insert('INSERT INTO orders (id,quote_id,user_id,status,total_minor,currency,proof_id,address,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)',
    orderIds[i],quoteIds[i],customer.id,orderStatus,estimate.totalMinor+i*125000,'INR',proofIds[i],'Aarav Demo Customer, 12 Sample Road, Bengaluru, Karnataka 560001',t,t);
   insert('INSERT INTO proofs (id,order_id,version,status,notes,approved_by,approved_at,created_at) VALUES (?,?,?,?,?,?,?,?)',
@@ -85,6 +84,8 @@ try{
   insert('INSERT INTO order_destinations (id,order_id,recipient,address,phone,quantity,created_at) VALUES (?,?,?,?,?,?,?)',
    'demo-destination-'+i,orderIds[i],'Aarav Demo Customer','12 Sample Road, Bengaluru, Karnataka 560001','9000000000',100+i*50,t);
  }
+ const pendingPaymentId=id('pay');
+ insert('INSERT INTO payments VALUES (?,?,?,?,?,?,?,?,?)',pendingPaymentId,orderIds[1],'uat_simulator',null,null,250000,'initiated',date(1),date(1));
  const paymentId=id('pay');
  insert('INSERT INTO payments VALUES (?,?,?,?,?,?,?,?,?)',paymentId,orderIds[2],'uat_simulator',null,null,estimate.totalMinor,'captured',date(1),date(1));
  insert('INSERT INTO refunds (id,order_id,payment_id,requested_minor,fee_minor,refund_minor,status,requested_by,approved_by,reason,provider_refund_id,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)',
