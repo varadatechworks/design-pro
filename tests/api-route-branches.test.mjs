@@ -266,3 +266,34 @@ test('refund rejection and fully deducted refunds follow distinct finance review
  assert.equal(submitted.status,409,'Zero-value refunds must not be sent to a gateway');
  assert.equal(db.prepare('SELECT status FROM refunds WHERE id=?').get('refund-zero').status,'approved');
 }));
+
+
+test('staff collection and detail views span customer records while customer views remain scoped',async()=>serve(async(base,db)=>{
+ const admin=await login(base),buyer=await login(base,'route-buyer@example.test'),stamp=new Date().toISOString(),expires=new Date(Date.now()+86400000).toISOString();
+ db.prepare('INSERT INTO quotes(id,user_id,status,configuration,estimate,expires_at,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)')
+  .run('staff-view-q',buyer.user.id,'accepted','{"quantity":5,"destinationCount":1}','{}',expires,stamp,stamp);
+ db.prepare('INSERT INTO orders(id,quote_id,user_id,status,total_minor,address,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)')
+  .run('staff-view-o','staff-view-q',buyer.user.id,'ready_to_ship',50000,'42 Main Road, Bengaluru Karnataka 560040',stamp,stamp);
+ db.prepare('INSERT INTO order_destinations(id,order_id,recipient,address,phone,quantity,created_at) VALUES(?,?,?,?,?,?,?)')
+  .run('staff-view-d','staff-view-o','Buyer One','42 Main Road, Bengaluru Karnataka 560040',null,5,stamp);
+ db.prepare('INSERT INTO payments VALUES (?,?,?,?,?,?,?,?,?)')
+  .run('staff-view-p','staff-view-o','uat_simulator',null,null,50000,'captured',stamp,stamp);
+ db.prepare('INSERT INTO refunds(id,order_id,payment_id,requested_minor,fee_minor,refund_minor,status,requested_by,reason,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)')
+  .run('staff-view-r','staff-view-o','staff-view-p',10000,0,10000,'requested',buyer.user.id,'Customer refund request',stamp,stamp);
+ const ticket=await request(base,'/api/v1/tickets',{method:'POST',cookie:buyer.cookie,csrf:buyer.csrf,body:{orderId:'staff-view-o',category:'delivery',subject:'Delivery status update',message:'Please confirm the planned dispatch date'}});
+ assert.equal(ticket.status,201);
+ assert.equal((await request(base,'/api/v1/quotes',{cookie:admin.cookie})).body.quotes.length,1);
+ assert.equal((await request(base,'/api/v1/quotes',{cookie:buyer.cookie})).body.quotes.length,1);
+ assert.equal((await request(base,'/api/v1/orders',{cookie:admin.cookie})).body.orders.length,1);
+ assert.equal((await request(base,'/api/v1/orders',{cookie:buyer.cookie})).body.orders.length,1);
+ assert.equal((await request(base,'/api/v1/orders/staff-view-o',{cookie:admin.cookie})).status,200);
+ assert.equal((await request(base,'/api/v1/orders/staff-view-o/timeline',{cookie:admin.cookie})).status,200);
+ assert.equal((await request(base,'/api/v1/refunds',{cookie:admin.cookie})).body.refunds.length,1);
+ assert.equal((await request(base,'/api/v1/refunds',{cookie:buyer.cookie})).body.refunds.length,1);
+ assert.equal((await request(base,'/api/v1/tickets',{cookie:admin.cookie})).body.tickets.length,1);
+ assert.equal((await request(base,'/api/v1/tickets',{cookie:buyer.cookie})).body.tickets.length,1);
+ assert.equal((await request(base,'/api/v1/tickets/'+ticket.body.id,{cookie:admin.cookie})).status,200);
+ const shipment=await request(base,'/api/v1/shipments',{method:'POST',cookie:admin.cookie,csrf:admin.csrf,body:{orderId:'staff-view-o',carrier:'Test Courier',trackingNumber:'STAFF-VIEW-1'}});
+ assert.equal(shipment.status,201);
+ assert.equal((await request(base,'/api/v1/shipments/'+shipment.body.id+'/track',{cookie:admin.cookie})).status,200);
+}));
