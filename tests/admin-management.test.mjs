@@ -128,3 +128,35 @@ test('admin management edit, archive, validation and empty-state API contracts',
   assert.equal((await call('/api/v1/admin/management/overview','PATCH',{})).code,405);
  }finally{await new Promise(resolve=>server.close(resolve));db.close();}
 });
+
+
+test('admin pricing and product validation rejects unsupported combinations without persisting partial records',async()=>{
+ const {db,server}=setup();await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));const base='http://127.0.0.1:'+server.address().port;
+ try{
+  const login=await request(base,'/api/v1/auth/login',{method:'POST',body:{email:'root@designpro.test',password:'Strong Admin Password 123!'}});
+  assert.equal(login.code,200);const cookie=login.cookie,csrf=login.body.csrf;
+  const call=(path,body)=>request(base,path,{method:'POST',cookie,csrf,body});
+  const category=await call('/api/v1/admin/management/categories',{id:'validation-box',name:'Validation Box',kind:'box',materials:['greyboard'],finishes:['matte'],baseMinor:100,setupMinor:100,leadDays:2});
+  assert.equal(category.code,201);
+  const badImage=await call('/api/v1/admin/management/products',{categoryId:'validation-box',name:'Unsafe Product',slug:'unsafe-product',imageUrl:'javascript:alert(1)',specifications:['not','an','object']});
+  assert.equal(badImage.code,400);
+  const noMaterial=await call('/api/v1/admin/management/cost-components',{code:'missing-material',label:'Missing material',scope:'material',condition:'always',basis:'sqm',rateMinor:100});
+  assert.equal(noMaterial.code,400);
+  const unknownMaterial=await call('/api/v1/admin/management/cost-components',{code:'unknown-material',label:'Unknown material',scope:'material',materialId:'made-up',condition:'always',basis:'sqm',rateMinor:100});
+  assert.equal(unknownMaterial.code,400);
+  const noFinish=await call('/api/v1/admin/management/cost-components',{code:'missing-finish',label:'Missing finish',scope:'production',condition:'finish',basis:'piece',rateMinor:100});
+  assert.equal(noFinish.code,400);
+  const unknownFinish=await call('/api/v1/admin/management/cost-components',{code:'unknown-finish',label:'Unknown finish',scope:'production',condition:'finish',optionId:'made-up',basis:'piece',rateMinor:100});
+  assert.equal(unknownFinish.code,400);
+  const misplacedOption=await call('/api/v1/admin/management/cost-components',{code:'misplaced-option',label:'Misplaced option',scope:'production',condition:'always',optionId:'matte',basis:'piece',rateMinor:100});
+  assert.equal(misplacedOption.code,400);
+  const invalidCategory=await call('/api/v1/admin/management/cost-components',{code:'bad-category',label:'Bad category',scope:'shipping',condition:'always',basis:'destination',categoryId:'missing-category',rateMinor:100});
+  assert.equal(invalidCategory.code,400);
+  const invalidDate=await call('/api/v1/admin/management/cost-components',{code:'bad-date',label:'Bad date',scope:'shipping',condition:'always',basis:'destination',rateMinor:100,effectiveFrom:'not-a-date'});
+  assert.equal(invalidDate.code,400);
+  const valid=await call('/api/v1/admin/management/cost-components',{code:'flat-shipping',label:'Flat shipping',scope:'shipping',condition:'always',basis:'flat',rateMinor:100});
+  assert.equal(valid.code,201);
+  const stored=db.prepare("SELECT COUNT(*) AS n FROM pricing_cost_components WHERE code IN ('missing-material','unknown-material','missing-finish','unknown-finish','misplaced-option','bad-category','bad-date')").get().n;
+  assert.equal(stored,0);
+ }finally{await new Promise(resolve=>server.close(resolve));db.close();}
+});
