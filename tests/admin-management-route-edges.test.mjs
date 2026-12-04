@@ -72,3 +72,18 @@ test('management item update and archive routes distinguish missing records and 
   assert.equal((await call('/api/v1/admin/management/pages/missing','DELETE')).status,404);
  }finally{await new Promise(resolve=>x.server.close(resolve));x.db.close();}
 });
+
+
+test('pricing rate and cost-component APIs reject impossible calendar effective dates',async()=>{
+ const x=await setup();
+ try{
+  const admin=await x.login('edge-admin@example.test');
+  const call=(path,body)=>x.call(path,{method:'POST',session:admin,body});
+  const rate={categoryId:'rigid-box',baseUnitMinor:100,setupMinor:200,marginBps:2500,gstBps:1800,effectiveFrom:'2026-02-31'};
+  assert.equal((await call('/api/v1/admin/management/rates',rate)).status,400);
+  const cost={code:'date-test',label:'Date test',scope:'shipping',condition:'always',basis:'flat',rateMinor:10,effectiveFrom:'2026-13-01'};
+  assert.equal((await call('/api/v1/admin/management/cost-components',cost)).status,400);
+  assert.equal((await call('/api/v1/admin/management/rates',{...rate,effectiveFrom:'2026-12-04'})).status,200);
+  assert.equal((await call('/api/v1/admin/management/cost-components',{...cost,effectiveFrom:'2026-12-04'})).status,201);
+ }finally{await new Promise(resolve=>x.server.close(resolve));x.db.close();}
+});
